@@ -59,6 +59,45 @@ Issues found and fixed before this checklist was marked complete:
   Independent Test lines on purpose. They come from `docs/wexa-ai-draft.md` §7 and make each
   story checkable by someone who has never read the source brief.
 
+### Validation record — the ownership diagram (User Story 6)
+
+Story 6, FR-038 to FR-049, SC-014 to SC-018 and seven diagram edge cases were validated
+against the same checklist. Three points are worth recording because they are the ones a
+reader is most likely to challenge:
+
+1. **The scope boundary is real and is encoded as requirements, not intent.**
+   `docs/wexa-ai-draft.md` §14 forbids a graph as the primary view and permits "a small
+   supplementary graph" once the path breakdown, flags and compare view are finished. FR-038,
+   FR-039 and FR-040 make the diagram supplementary, last, additive-only and deletable: no
+   stored data, no extra traversal, no request of its own, and no fact the written views do
+   not already state. SC-018 is the test — deleting the diagram must leave SC-001 to SC-013
+   passing.
+2. **P6 is load-bearing, not a ranking preference.** §14 makes Stories 1 to 5 hard
+   preconditions. `/speckit-plan` and `/speckit-tasks` MUST NOT sequence any Story 6 work
+   ahead of the tasks serving FR-001 to FR-026.
+3. **The dependency constraint is a requirement, not a list.** No visualisation library is
+   barred by name anywhere in this repo. FR-045 forbids physics and FR-046 forbids nodes
+   moving on selection, and those two bind the library's defaults as much as our own code —
+   node-diagram libraries ship dragging, panning, zooming and free positioning switched on,
+   and those are disabled rather than inherited. The candidate comparison lives in
+   `research.md` R24; it is an implementation decision and deliberately not in the spec.
+
+### Downstream artifacts — all carried
+
+Story 6 reached `spec.md`, `research.md` R24, `plan.md` (the §14 gate row, the Project Structure
+tree, the Implementation Sequence item 16 and the dependency list), `tasks.md` (Phase 9,
+T080–T091) and `commits.md` (C66–C75).
+
+`quickstart.md` now carries **V15 to V18**, closing the gap this checklist recorded: V15 is
+SC-014 and SC-015, V16 is SC-016, V17 is SC-017, and V18 is SC-018 — the deletion check that was
+previously the only diagram assertion anywhere. T091 runs all four rather than hand-checking the
+criteria itself. All four are explicitly skipped, not failed, in a build that drops US6.
+
+`data-model.md` and `contracts/` need no change *for the diagram*: FR-040 adds no stored data, no
+query and no endpoint. They were amended for a separate reason — Q5 now projects `cycleIds`
+beside `cycle` so the circular-ownership flag has a link target, which FR-023 requires of every
+flag and which a list of display names cannot provide.
+
 ### Source reconciliation
 
 The spec is derived from `docs/wexa-ai.pdf` (the brief, highest authority) and
@@ -69,4 +108,4 @@ written into the requirements:
 - Brief §3 gives the connection host as `*.databases.cognodb.cloud`. `.env.example` and
   `CLAUDE.md` said `.com`; both are now corrected. `docs/wexa-ai-draft.md` §5 was already
   correct on this and on the 256 MB memory figure — the constitution's Sync Impact Report
-  claimed otherwise and has been amended (1.0.1).
+  claimed otherwise and has been corrected.

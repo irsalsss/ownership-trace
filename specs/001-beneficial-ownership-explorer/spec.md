@@ -1,12 +1,18 @@
 # Feature Specification: Beneficial Ownership Explorer
 
-**Feature Branch**: `001-beneficial-ownership-explorer`
+**Feature Branch**: `main` — the feature directory is `001-beneficial-ownership-explorer`, but
+this is a solo 48-hour assignment with no reviewers on the git flow, so work proceeds on `main`.
+See `plan.md` § Branch note.
 
 **Created**: 2026-08-05
 
-**Status**: Draft
+**Status**: Approved — `plan.md`, `tasks.md` (91 tasks) and `commits.md` (75 commits) are derived
+from this document. Changing a requirement now means re-running `/speckit-analyze`.
 
 **Input**: User description: "I need you to do this @docs/wexa-ai.pdf @docs/wexa-ai-draft.md"
+
+Plus: "can we add data visualization to visualize the graph database" — User Story 6, FR-038
+to FR-049, SC-014 to SC-018. Deliberately last and deliberately supplementary.
 
 ## Overview
 
@@ -196,6 +202,62 @@ loaded record.
 
 ---
 
+### User Story 6 - See the ownership structure as a diagram (Priority: P6)
+
+Having read the owner list and the written chains, the officer switches the owners panel to
+a diagram. The company sits at the base, its direct shareholders one level above it, their
+shareholders above those, and the controlling people at the top, with each arrow carrying
+the stake it represents. What the list could not show becomes obvious at a glance: two of
+the three controlling people reach the company through the same intermediate holding. On the
+compare view the same diagram draws the selected bidders side by side, so the entity where
+their chains meet is a visible junction rather than a sentence.
+
+**Why this priority**: It is last on purpose, and the priority is the requirement. The
+written chain breakdown is the product's answer and the thing a non-technical reader can
+repeat out loud; the diagram is a second reading of numbers already on the page and adds no
+fact of its own. The governing scope document permits a small supplementary graph *only*
+once the chain breakdown, the flags panel and the compare view are all finished, and forbids
+a graph as the primary view outright. Stories 1 to 5 are therefore hard preconditions, not
+neighbours. If time runs out here, nothing is lost.
+
+**Independent Test**: On the company whose owners arrive through a shared intermediate,
+switch the owners panel to its diagram form, and confirm the shared intermediate is drawn
+once with two arrows leaving it, that every entity name and stake label matches the written
+chains exactly, and that a reader can point at the junction unaided.
+
+**Acceptance Scenarios**:
+
+1. **Given** a company page with at least one indirect owner, **When** the officer switches
+   the owners panel to its diagram form, **Then** the diagram shows the company, every
+   entity on every listed chain, and one arrow per stake, with no entity drawn twice.
+2. **Given** an entity that appears in more than one chain, **When** the diagram is drawn,
+   **Then** it is drawn as a single node with several arrows attached, not once per chain.
+3. **Given** any arrow, **When** it is read, **Then** it carries the same stake percentage
+   the written chain shows for that step, at the same precision; and **given** any person
+   node, **Then** it carries that person's effective percentage from the owner list.
+4. **Given** the diagram is on screen, **When** the officer switches back to the written
+   list, **Then** the list is unchanged and no data is re-fetched.
+5. **Given** a diagram with more than one controlling person, **When** the officer selects
+   one, **Then** that person's chains are emphasised, the rest of the structure recedes but
+   stays visible, no node moves, and the same person shows as selected in the written list.
+6. **Given** two or more selected companies on the compare view, **When** the diagram is
+   drawn, **Then** each appears at the base, a shared controller appears once with a route to
+   each company it controls, and a company sharing nothing is drawn as a disconnected
+   structure rather than omitted.
+7. **Given** a threshold change that reveals additional owners, **When** the diagram updates,
+   **Then** the new branches appear marked as newly visible using the same treatment the list
+   uses, and the previous diagram stays on screen during the change.
+8. **Given** a company inside a circular ownership arrangement, **When** the diagram is
+   drawn, **Then** the loop is drawn closed and the drawing terminates.
+9. **Given** a company with no owners above the threshold, **When** the diagram form is
+   selected, **Then** it shows the same empty state as the list, offering a lower threshold
+   as the next action.
+10. **Given** a visitor using only a keyboard or a screen reader, **When** they reach the
+    diagram, **Then** every node and every selection is operable, and the same relationships
+    are available as text without the picture.
+
+---
+
 ### Edge Cases
 
 - **No owners above the threshold.** The empty state names the current threshold and offers
@@ -219,9 +281,22 @@ loaded record.
   inclusion.
 - **Small viewport.** The chain breakdown stays readable on a phone; the digits stay aligned
   and the indentation survives.
-- **Keyboard only.** Search, example companies, threshold, owner expansion, and company
-  selection are all reachable and operable without a pointer, with a visible focus
-  indicator.
+- **Keyboard only.** Search, example companies, threshold, owner expansion, company
+  selection, and every node in the diagram are all reachable and operable without a pointer,
+  with a visible focus indicator.
+- **A structure too large to draw legibly.** The diagram draws the heaviest portion, states
+  that it is showing part of the structure and quantifies what is left out, and leaves the
+  written list as the complete record. It never truncates silently.
+- **Two entities with similar names.** Nodes are identified by their stored identity, not
+  their display name, so two distinct companies never collapse into one node.
+- **An entity reached at two different depths.** It is drawn once, at one depth, with every
+  arrow still attached correctly.
+- **A director who owns nothing.** Directorships are control without ownership and are never
+  drawn as ownership arrows.
+- **Data source unreachable while the diagram is the selected form.** The diagram shows the
+  same explanation and retry as every other view, never a blank canvas.
+- **Diagram on a small viewport.** At 375px it stays readable or falls back to the written
+  form with an explicit note. An unreadable tangle is a failure, not a degraded state.
 
 ## Requirements *(mandatory)*
 
@@ -333,6 +408,44 @@ loaded record.
 - **FR-037**: Data source connection configuration MUST come from the environment, never
   from anything committed alongside the source.
 
+**Ownership diagram (supplementary)**
+
+- **FR-038**: The diagram MUST be a supplementary form of an existing panel, never the
+  primary or default view of any destination. The written owner list and chain breakdown
+  remain the default and stay reachable at all times.
+- **FR-039**: The diagram MUST NOT be started before FR-001 to FR-026 are satisfied, and
+  removing it MUST leave every other requirement in this specification still met. It exists
+  to make an existing answer easier to see, and displays no fact the written views do not.
+- **FR-040**: The diagram MUST introduce no stored data, no additional traversal, and no
+  request of its own. It MUST draw exactly the entities and stakes the panel it accompanies
+  is already showing at the active threshold, and nothing else.
+- **FR-041**: Each distinct entity MUST be drawn exactly once however many chains pass
+  through it, and each stake MUST be drawn as one directed arrow from holder to held company
+  labelled with that stake's percentage. Aggregate arrows are not permitted.
+- **FR-042**: People and companies MUST be visually distinguishable from one another, and the
+  subject company, or companies on the compare view, MUST be distinguishable from the
+  entities that own it.
+- **FR-043**: A person node MUST carry that person's effective ownership, and every label
+  MUST match the written view at the same precision.
+- **FR-044**: Entities MUST be positioned by their distance in steps from the subject
+  company, so depth on screen means traversal depth in the data.
+- **FR-045**: The layout MUST be deterministic. The same data at the same threshold MUST
+  produce the same arrangement every time, with no physics simulation, no random seeding, and
+  no settling animation.
+- **FR-046**: Users MUST be able to select one controlling person and have that person's
+  chains emphasised while the rest recedes but stays visible. Selection MUST be shared with
+  the written list in both directions, and selecting or clearing it MUST NOT move any node.
+- **FR-047**: The diagram MUST enforce a legibility budget on how many entities it draws, and
+  when a structure exceeds it MUST state that it is showing part of the structure and
+  quantify what is omitted.
+- **FR-048**: A circular arrangement MUST be drawn as a closed loop and MUST terminate. No
+  structure may cause unbounded drawing.
+- **FR-049**: The diagram MUST meet the same floor as every other view: the four states of
+  FR-029, keyboard operability and visible focus per FR-035, the reduced-motion rule of
+  FR-036, the phone viewport of FR-034 or an explicit fallback to the written form, the flag
+  treatment reserved by FR-024, and the relationships conveyed as text to assistive
+  technology without the picture.
+
 ### Key Entities
 
 - **Company**: A registered legal entity. Unique identifier, name, jurisdiction code,
@@ -357,13 +470,35 @@ loaded record.
 
 ### Measurable Outcomes
 
+**How the four observation criteria are measured.** SC-001, SC-002, SC-014 and SC-017 are the
+only criteria that rest on watching a person rather than reading an artifact, and "a reader can
+do it unaided" is not a pass condition anyone can re-run without a protocol. For all four:
+
+- **Who**: one reader who has not seen the tool and did not build it, and who is not told what to
+  look for. A second reader is worth having and is not required.
+- **How many attempts**: one. A criterion that passes on the second try has failed — every one of
+  these describes a first encounter.
+- **What counts as the clock starting**: the moment the relevant view is on screen. Load time is
+  measured by SC-007, not here.
+- **What counts as a pass**: the reader states the answer out loud in their own words. Prompting,
+  pointing, or naming the thing they were meant to find voids the attempt.
+- **What is recorded**: pass or fail, the reader's own wording, and the elapsed time where the
+  criterion states one. Recorded against the quickstart scenario that carries the criterion —
+  V1, V2, V15 and V17 respectively.
+
+A failure here is a copy or layout defect, not a reader defect. The finding to write down is what
+they said instead.
+
 - **SC-001**: A first-time visitor who has never seen the tool reaches a company's
   beneficial owner list within 30 seconds of arriving, without typing a company name.
 - **SC-002**: A non-technical reader shown one expanded chain can state, unaided, why the
   reported percentage is what it is, and can reproduce the multiplication.
 - **SC-003**: For a person reached by several chains, the displayed total equals the sum of
   the displayed chain results, to the displayed precision, on every company in the
-  demonstration scenario.
+  demonstration scenario. Where a person is reached by more chains than the interface lists,
+  the total is the sum over **all** of them and the interface says the listed chains are the
+  largest ones — so a reader adding up what is on screen and finding it short is told why,
+  rather than left to conclude the arithmetic is wrong.
 - **SC-004**: Lowering the threshold from 25% to 10% on the sub-threshold aggregation
   company reveals at least one additional owner, marked as newly visible.
 - **SC-005**: The compare view identifies the shared controller behind two of the four
@@ -385,6 +520,19 @@ loaded record.
   visible at every step, and readable at a 375px viewport width.
 - **SC-013**: Search over the full dataset returns matches for a two-character fragment and
   puts the contract's bidders first.
+- **SC-014**: A non-technical reader shown the diagram for a company whose owners arrive
+  through a shared intermediate can name that shared entity within 15 seconds, without being
+  told what to look for.
+- **SC-015**: Every entity name and every percentage in the diagram matches the written view
+  for the same company at the displayed precision, on every company in the demonstration
+  scenario, at every threshold.
+- **SC-016**: Switching a panel between its written form and its diagram form changes no
+  data, issues no request, and preserves the current threshold and the selected person; and
+  loading the same company twice at the same threshold produces an identical arrangement.
+- **SC-017**: On the compare view a reader identifies which two of the four bidders are
+  connected, and through whom, on first look with no configuration.
+- **SC-018**: Deleting the diagram from the product leaves SC-001 to SC-013 and every
+  acceptance scenario of Stories 1 to 5 still passing.
 
 ## Assumptions
 
@@ -417,9 +565,33 @@ loaded record.
 - **The demonstration must include a clean company.** If everything in the tool looks
   suspicious the tool is not credible, so the negative control is a requirement rather than
   filler.
-- **A visual graph of the ownership network is explicitly out of scope.** The written chain
-  breakdown is the visualisation, because a non-technical reader can follow arithmetic and
-  cannot follow a force-directed layout.
+- **The written chain breakdown is the visualisation; the diagram is a supplement to it.**
+  A non-technical reader can follow arithmetic and cannot follow a force-directed layout, so
+  the written form is the answer and stays the default. A graph as the primary view is out of
+  scope outright. The governing scope document permits "a small supplementary graph" once the
+  chain breakdown, the flags panel and the compare view are all finished, and never before;
+  Story 6 is written to exactly that boundary and is deletable without loss.
+- **Layered, not force-directed.** Position comes from hop distance to the subject company,
+  which is deterministic, makes traversal depth legible, and has no settling animation for the
+  reduced-motion rule to suppress. This is a requirement (FR-045), not a consequence of how
+  the diagram is drawn.
+- **The diagram is drawn with an established library.** Two runtime dependencies are added,
+  one to render and interact with a directed diagram and one to compute a deterministic
+  layered layout, and both must be defensible in the follow-up interview like every other
+  dependency here. No visualisation library is barred by name; FR-045's ban on physics is
+  what narrows the field, and the comparison is recorded in research rather than in this
+  document.
+- **The library must not be allowed to reinterpret the requirements.** Node-diagram libraries
+  ship dragging, panning, zooming, minimaps and free node positioning by default. FR-045 and
+  FR-046 forbid nodes moving, so those defaults are switched off rather than inherited. A
+  feature arriving because it was on by default is scope the interview cannot defend.
+  Whatever the library does not do accessibly, the diagram still owes under FR-049; the
+  text description of the structure for assistive technology is the product's obligation, not
+  the library's.
+- **The diagram never speaks in graph vocabulary.** It is described in the interface as an
+  ownership structure. No "node", "edge", or "traversal" reaches the reader. That the picture
+  also makes the stored relationships visible for the README's data-model argument is a
+  by-product, not the requirement.
 - **Out of scope**, restated so it is not rediscovered later: file upload of any kind,
   authentication, admin surfaces, any write path, real external data integration, and any
   analysis requiring data source plugins.
