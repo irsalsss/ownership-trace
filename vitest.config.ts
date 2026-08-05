@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { loadEnv } from 'vite'
 import { resolve } from 'node:path'
 
 /**
@@ -8,16 +9,19 @@ import { resolve } from 'node:path'
  * data model, so tests prove the Cypher and the path arithmetic — nothing else.
  * There is deliberately no jsdom and no Testing Library in this repo.
  *
- * Query tests need a database. Point .env.local at the local Neo4j container
- * from SCAFFOLD §9 and run them there; keep them out of the default run if they
- * become slow.
+ * `loadEnv` is what makes the query tests real. They are guarded by
+ * `describe.skipIf(!process.env.COGNODB_URI)`, and Vitest does not read
+ * `.env.local` on its own — without this the suite runs the format test only
+ * and reports green having proved nothing (research R13).
  */
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
     include: ['{lib,scripts}/**/*.test.ts'],
+    env: loadEnv(mode, process.cwd(), ''),
+    testTimeout: 30_000,
   },
   resolve: {
     alias: { '@': resolve(import.meta.dirname, '.') },
   },
-})
+}))
