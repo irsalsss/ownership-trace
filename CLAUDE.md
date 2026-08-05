@@ -31,6 +31,8 @@ Resolved at scaffold time. Do not bump without a reason you can state.
 | Tailwind CSS | ^4 | Oxide engine, **CSS-first config — there is no `tailwind.config.js`** |
 | neo4j-driver | ^5.28.3 | **pinned to 5.x on purpose** — see below |
 | SWR | ^2.5.0 | the only data-fetching layer on the client |
+| @xyflow/react | ^12.11.2 | **not installed yet** — ownership diagram, User Story 6 only. See below |
+| @dagrejs/dagre | ^3.1.0 | **not installed yet** — deterministic layered layout for that diagram |
 | tsx | ^4.23.5 | dev — runs `scripts/seed.ts` with no build step |
 | Vitest | ^4.1.10 | dev — Node environment only |
 | Package manager | npm | lockfile is `package-lock.json` |
@@ -41,6 +43,19 @@ to break API across a major. 6.x would probably negotiate down cleanly, but
 "probably" against a managed database with thin public troubleshooting material
 is not worth it here. If you verify 6.x works against CognoDB, record it in the
 README as a compatibility finding — do not silently bump the pin.
+
+**Why the two diagram packages are listed but not installed.** The supplementary
+ownership diagram is spec User Story 6, priority P6, and FR-039 gates it behind
+the path breakdown, the flags panel and the compare view all being finished —
+`docs/wexa-ai-draft.md` §14 permits a small supplementary graph at that point and
+never before. Installing early puts two runtime dependencies into a build that
+does not reference them. They go in with the first Story 6 commit, per SCAFFOLD
+§4 Step 4.
+
+Both ship dragging, panning, zooming and freely positioned nodes switched on.
+FR-045 requires a deterministic arrangement and FR-046 requires that no node
+moves on selection, so those defaults are disabled explicitly, not inherited.
+Reasoning in full: `specs/001-beneficial-ownership-explorer/research.md` R24.
 
 ---
 
@@ -212,10 +227,14 @@ in scope.
 | Heroicons, Phosphor, react-icons, Radix Icons | `lucide-react` covers every icon. Two sets means two visual grammars. |
 | Redux, Zustand, Jotai | There is no global state. |
 | Framer Motion | One CSS transition on the owner list is the whole motion budget. |
-| react-force-graph, cytoscape, d3 | Out of scope (`draft.md` §14). The path breakdown *is* the visualisation. |
 | dotenv | Node's `--env-file*` covers it. |
 | axios | `fetch` is built in. |
 | @testing-library/*, jsdom | Component tests are explicitly not wanted — see Testing. |
+
+No visualisation library is denied. `@xyflow/react` + `@dagrejs/dagre` draw the
+supplementary ownership diagram; `d3`, `cytoscape` and `react-force-graph` are
+available too, and were passed over on the requirement rather than on a rule —
+FR-045 forbids physics, and their layouts are simulations. See R24.
 
 Adding a dependency outside this list is a decision you have to defend in the
 interview. Check SCAFFOLD §4 first.
@@ -399,5 +418,44 @@ hour-46 catastrophe against a mandatory hosted-demo requirement.
 
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
-shell commands, and other important information, read the current plan
+shell commands, and other important information, read the current plan:
+`specs/001-beneficial-ownership-explorer/plan.md`.
+
+Its design artifacts sit beside it and are the authority on their own subject:
+
+| Artifact | Answers |
+|---|---|
+| `specs/001-beneficial-ownership-explorer/spec.md` | Requirements, user stories, success criteria |
+| `specs/001-beneficial-ownership-explorer/research.md` | Decisions R1–R24, including where the scaffold stubs are wrong |
+| `specs/001-beneficial-ownership-explorer/data-model.md` | Graph schema, seed dataset, reconciled `lib/types.ts` shapes |
+| `specs/001-beneficial-ownership-explorer/contracts/rest-api.md` | The five route handlers, request and response shapes |
+| `specs/001-beneficial-ownership-explorer/contracts/cypher-queries.md` | The eight queries verbatim, with their amendments to `draft.md` §8 |
+| `specs/001-beneficial-ownership-explorer/quickstart.md` | How to run and the eighteen validation scenarios (V1–V18; V15–V18 apply only if the diagram ships) |
+| `specs/001-beneficial-ownership-explorer/tasks.md` | 91 tasks grouped by user story, each carrying its commit and owner |
+| `specs/001-beneficial-ownership-explorer/commits.md` | 75 commits, one owning agent and one gate each, plus the standing agent briefs |
+
+**Two agents build this, split by who owns the file** (research R23). `/ui-ux-pro-max` owns the
+design system, the ten primitives, every visual component, in-component copy, and the
+accessibility and 375px passes — 23 commits. `/senior-fe-engineer` owns Cypher, mappers, route
+handlers, page wiring, SWR, seed scripts, tests, build gates and the README — 52 commits. The
+standing brief for each is in `commits.md` and is inherited by every commit that agent owns; do
+not restate it per commit, and do not let the "modern AI-company surface" brief reinterpret the
+amber rule, the no-dark-mode rule, or the denied-dependency list.
+
+**Known scaffold drift, resolved by the plan — do not implement the stubs as written.**
+`lib/queries.ts` Q3–Q6 are misnumbered against `docs/wexa-ai-draft.md` §8; `lib/types.ts`
+`PathHop` cannot represent a chain (n+1 nodes, n stakes) and its `FlagKind` names flags the
+spec does not define; `app/api/compare/route.ts` allows 5 companies, reads `ids` where the
+contract says 4 and `companyIds`, and does not deduplicate them; `vitest.config.ts` never
+loads `.env.local`, so the two query tests skip and the suite reports green having proved
+nothing. See research R1, R2, R5, R12 and R13.
+
+**Design defects found in review, corrected in the contracts — the drafted Cypher in
+`docs/wexa-ai-draft.md` §8 is wrong in five places.** Q7's `toLower(c.name) CONTAINS` cannot
+use an index and its `ORDER BY c.isBidder DESC` ranks null-valued companies *above* the
+bidders, because Neo4j sorts nulls first under `DESC`; Q8's two sibling `OPTIONAL MATCH`es are
+a cartesian product; Q1 bounds rows but not the `paths` array inside them; six queries pair a
+`LIMIT` with a non-total `ORDER BY`. All five pass on a small hand-made graph and fail on the
+seeded one. See research R16, R19, R3 and R20, and take the Cypher from
+`specs/001-beneficial-ownership-explorer/contracts/cypher-queries.md`, not from `draft.md` §8.
 <!-- SPECKIT END -->

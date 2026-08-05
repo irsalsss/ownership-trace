@@ -150,6 +150,34 @@ combined helper as `cn()` from `lib/utils.ts`. Use `cn()`, not raw `clsx`.
 Everything else ships with `create-next-app`: `next`, `react`, `react-dom`,
 `typescript`, `tailwindcss`, `@tailwindcss/postcss`, `eslint`, and the `@types/*`.
 
+### Step 4 — the ownership diagram, and only when Story 6 is reached
+
+```bash
+npm i @xyflow/react @dagrejs/dagre
+```
+
+| Package | Runtime? | Why it earns its place |
+|---|---|---|
+| `@xyflow/react` | yes | Renders the supplementary ownership diagram (spec User Story 6, FR-038 to FR-049). Peer range is `react: >=17`, so React 19.2 is in scope. |
+| `@dagrejs/dagre` | yes | Layered DAG layout, synchronous and deterministic. FR-045 requires a deterministic arrangement with no physics; this is what supplies it. |
+
+Do **not** install these during Stories 1 to 5. FR-039 gates the diagram behind
+the path breakdown, the flags panel and the compare view being finished, and
+`draft.md` §14 permits a supplementary graph only at that point. Installing early
+adds two runtime dependencies to a build that does not reference them.
+
+Both arrive with defaults this product forbids — dragging, panning, zooming,
+minimaps, freely positioned nodes. FR-045 and FR-046 require a fixed
+deterministic arrangement, so those are switched off explicitly rather than
+inherited. Accessibility is not delegated either: FR-049 owes a text description
+of the structure to assistive technology whatever the library provides.
+
+No visualisation library is on the deny list below. FR-045's determinism
+requirement is what constrains the choice: `d3`, `cytoscape` and
+`react-force-graph` are all available, and all lose on that requirement rather
+than on a rule, because their layouts are physics simulations. Full comparison in
+`specs/001-beneficial-ownership-explorer/research.md` R24.
+
 ### Optional, only if time allows
 
 ```bash
@@ -169,7 +197,6 @@ components — the reviewer's doubt is about the data model, so prove it there.
 | Any second icon set (Heroicons, Phosphor, react-icons, Radix Icons) | `lucide-react` arrives with shadcn and covers every icon this app needs. Two sets means two visual grammars. |
 | Redux, Zustand, Jotai | There is no global state. One company id and one number. |
 | Framer Motion | One CSS transition on the owner list is the entire motion budget. |
-| react-force-graph, cytoscape, d3 | Out of scope per `draft.md` §14. The path breakdown is the visualisation. |
 | dotenv | Node 22's `--env-file` covers it. |
 | axios | `fetch` is built in. |
 
