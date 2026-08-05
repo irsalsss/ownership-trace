@@ -1,7 +1,8 @@
 # Contract — REST API
 
 **Feature**: `001-beneficial-ownership-explorer`
-**Consumer**: the app's own client components, via SWR. No external consumer, no versioning.
+**Consumer**: the app's own client components, through the query hooks in `api/` — one hook per
+endpoint, and the only place a URL on this page is spelled out. No external consumer, no versioning.
 **Source**: `docs/wexa-ai-draft.md` §9, research R1 / R3 / R5 / R6 / R7 / R17 / R18,
 `lib/errors.ts` (already written).
 

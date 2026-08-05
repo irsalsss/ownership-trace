@@ -171,17 +171,43 @@ total ordering (R20), and `o.id` projected as `personId` so the flag can link to
 
 `Q5_CIRCULAR_OWNERSHIP` · params `{ companyId: string }` · cap 5
 
+> **Amended 2026-08-05 against the live CognoDB instance (R25).** The form below is what
+> `lib/queries.ts` ships. The form this contract originally specified —
+> `MATCH path = (c:Company {id: $companyId})-[:OWNS*2..6]->(c)` with
+> `WITH DISTINCT nodes(path) AS loop` — is correct Neo4j and returns **nothing at all** on
+> CognoDB, for three separate reasons, all verified by probe. It is kept below the replacement
+> because the difference is the single most interesting compatibility finding in the build.
+
 ```cypher
-MATCH path = (c:Company {id: $companyId})-[:OWNS*2..6]->(c)
-WITH DISTINCT nodes(path) AS loop
-RETURN [n IN loop | n.name] AS cycle,
-       [n IN loop | n.id]   AS cycleIds
+MATCH (c:Company {id: $companyId})-[rels:OWNS*1..5]->(:Company)-[:OWNS]->(c)
+WITH DISTINCT [n IN nodes(rels) | n.name] + [c.name] AS cycle,
+              [n IN nodes(rels) | n.id]   + [c.id]   AS cycleIds
+RETURN cycle, cycleIds
 ORDER BY size(cycle), cycleIds
 LIMIT 5
 ```
 
-Termination is guaranteed by Cypher's relationship-isomorphism — no relationship repeats within
-one path — backed by the `*2..6` bound. No visited-set is needed and none is added (R10).
+Three CognoDB behaviours force this shape, and each was proved on throwaway `:Probe` nodes
+before the seed existed:
+
+1. **Variable-length expansion is node-unique, not relationship-unique.** A `*n..m` path may not
+   revisit a node, so it can never return to its own start. R10's termination argument still
+   holds — it holds *more* strongly, since node-uniqueness is stricter than
+   relationship-isomorphism — but the loop becomes unreachable in one segment. Hence the bounded
+   walk **away** from the subject plus one explicit closing hop. `*1..5` plus that hop is the
+   original `*2..6` bound, unchanged.
+2. **A `path` variable bound to a multi-segment pattern captures only the last segment**, so
+   `nodes(path)` on the mixed pattern returns two nodes rather than the loop. A var-length
+   *relationship* variable does bind to a Path over its own segment, which is why the loop is
+   reconstructed as `nodes(rels) + [c]` rather than from `path`.
+3. **`DISTINCT` does not collapse rows carrying equal lists of node values on CognoDB**, though
+   it does collapse equal lists of strings. Taking `DISTINCT` over `nodes(path)` therefore left
+   the duplicate row that two parallel `OWNS` edges produce; taking it over the id and name lists
+   collapses it correctly.
+
+Every other query in this contract uses a single variable-length segment, where `path`,
+`nodes()`, `relationships()` and `reduce()` behave exactly as specified — all seven were verified
+unchanged against CognoDB on the seeded dataset.
 
 The loop is reported only when `$companyId` is itself **on** it. A company owned by an entity
 that sits in a cycle elsewhere is not flagged; FR-021 says "circular ownership involving the

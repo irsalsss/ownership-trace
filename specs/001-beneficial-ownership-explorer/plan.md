@@ -20,8 +20,8 @@ The technical approach is already largely fixed by `docs/wexa-ai-draft.md` and
 `docs/wexa-ai-SCAFFOLD.md`: Next 16 App Router with route handlers holding the Bolt driver, all
 Cypher in `lib/queries.ts`, ownership arithmetic performed in Cypher (`reduce` for the chain
 product, `sum` for cross-path aggregation, threshold applied *after* summing), hand-written
-domain types with thin mappers, SWR for every fetch, React `useState` for the two pieces of UI
-state that exist.
+domain types with thin mappers, one query hook per endpoint for every fetch, React `useState` for
+the two pieces of UI state that exist.
 
 What this plan adds on top of those documents is the reconciliation the spec forces:
 renumbering the query constants to match `draft.md` §8, extending Q1's projection so each path
@@ -46,7 +46,8 @@ scenario — nondeterministic.
 
 **Primary Dependencies**: Next.js 16.3.0 (App Router, Turbopack default for dev *and* build),
 React 19.2.8, Tailwind CSS ^4 (CSS-first, no `tailwind.config.js`), shadcn/ui (ten primitives),
-lucide-react, SWR ^2.5.0, neo4j-driver ^5.28.3 (pinned to 5.x — CognoDB documents Bolt 5.0–5.4).
+lucide-react, `@tanstack/react-query` ^5.101.4, neo4j-driver ^5.28.3 (pinned to 5.x — CognoDB
+documents Bolt 5.0–5.4).
 Plus, **US6 only and not installed before it**, `@xyflow/react` ^12.11.2 and `@dagrejs/dagre`
 ^3.1.0 for the supplementary diagram (T080, R24). They are the first runtime dependencies added
 since the scaffold; if US6 is dropped they stay out of `package.json` rather than shipping a
@@ -73,7 +74,7 @@ graded benefit.
 
 **Performance Goals**: owner list, comparison and flag set each under 3 s on the seeded dataset
 (SC-007); the threshold slider stays responsive while a request is in flight
-(`keepPreviousData`)
+(`placeholderData: keepPreviousData`)
 
 **Constraints**: CognoDB c0 is 0.5 vCPU burstable, **256 MB RAM**, 1 GB disk, 200 connections,
 and can pause when idle. Drives: every variable-length pattern bounded `*1..6`, every read query
@@ -107,8 +108,9 @@ Gates derived from `.specify/memory/constitution.md` v1.0.0.
 ### II. Reusable Before Bespoke
 
 Ten shadcn primitives cover every screen (SCAFFOLD §4 step 2). No new runtime dependency is
-introduced by this plan — the four fetch hooks all use SWR, and the only shared helper the plan
-adds is `lib/format.ts`, which already exists. **Pass.**
+introduced by this plan — every fetch hook goes through the one data-fetching library already in
+`package.json`, and the only shared helper the plan adds is `lib/format.ts`, which already
+exists. **Pass.**
 
 ### III. No Dead Code, No Redundancy
 
@@ -129,7 +131,7 @@ returns 501. **Pass.**
 | Handlers ≈20 lines: params → `read()` → map → return | The five existing handlers are already at that shape; filling them replaces a 501 block with two lines. |
 | Ownership arithmetic in Cypher, never TypeScript | `reduce()` for the chain product, `sum()` for aggregation. `multiplyShares()` in `lib/format.ts` exists for tests only and is not called by a route. |
 | Mappers convert shapes; must not filter, sort, compute | R2 builds Q1's nested maps inside Cypher precisely so the mappers stay assertions. R19 moves Q8's empty-row filter into Cypher as a list comprehension, so there is **no exception** to this gate anywhere in the design. |
-| SWR owns fetched data, React state owns UI state, no global store | R4 computes the "new at this threshold" badge from two SWR results rather than mirroring a previous result into React state. R8 keeps the threshold and the search string in `useState`. |
+| The query cache owns fetched data, React state owns UI state, no global store | R4 computes the "new at this threshold" badge from two fetched results rather than mirroring a previous result into React state. R8 keeps the threshold and the search string in `useState`. Components reach the cache only through the per-endpoint hooks in `api/`. |
 
 **Pass.**
 
@@ -213,7 +215,21 @@ app/
     ├── companies/[id]/flags/route.ts       GET  ?threshold=  → Q4+Q5+Q6
     └── compare/route.ts                    POST              → Q2 + Q3 per owner
 
+api/                                        **one query hook per route handler above — the
+│                                             only callers of useQuery, and the only place a
+│                                             URL is spelled out client-side**
+├── useFetchCompanies.ts                    GET  /api/companies?q=          → Q7
+├── useFetchCompany.ts                      GET  /api/companies/[id]        → Q8
+├── useFetchOwners.ts                       GET  …/owners?threshold=        → Q1
+├── useFetchFlags.ts                        GET  …/flags?threshold=         → Q4+Q5+Q6
+└── useFetchComparison.ts                   POST /api/compare               → Q2 + Q3 per owner
+
+hooks/                                      **shared client hooks, one per file**
+└── useDebounce.ts                          **the 250 ms search debounce (R8)**
+
 components/
+├── QueryProvider.tsx                       **the one QueryClient, created inside useState so
+│                                             it is never shared across server requests**
 ├── SearchInput.tsx                         **debounced, ≥2 chars**
 ├── ExampleChips.tsx                        **four labelled bidders**
 ├── OwnerList.tsx                           **ranked, "new at this threshold" badge,
@@ -233,6 +249,8 @@ components/
 lib/
 ├── neo4j.ts                                driver singleton + read()  — done
 ├── errors.ts                               driver error → HTTP status — done
+├── query.ts                                **fetcher, FetchError, describeFetchError and the
+│                                             503-only retry policy, applied once at the root**
 ├── format.ts                               percent helpers + the id→search-fragment
 │                                           **helper the not-found state needs (R7)**
 ├── bidders.ts                              **BIDDERS: the four, with their chip copy.
@@ -243,7 +261,7 @@ lib/
 ├── icons.ts                                **twelve-icon vocabulary**
 ├── graph.ts                                **US6 only — toDiagramModel(): chains → node and
 │                                             edge set, one node per entity however many
-│                                             chains cross it. Reads the fetched SWR result;
+│                                             chains cross it. Reads the already-fetched result;
 │                                             adds no query and no request (FR-040, FR-041)**
 ├── graphLayout.ts                          **US6 only — dagre behind one module, fixed
 │                                             rankdir/ranker/dimensions. Same model in, same
@@ -261,10 +279,16 @@ components.json                             **written by shadcn init**
 README.md                                   **use case, why-a-graph-database, diagram, queries, screenshots**
 ```
 
-**Structure Decision**: single Next.js App Router project, exactly as `docs/wexa-ai-SCAFFOLD.md`
-§5 lays it out and as the repo already stands. No new top-level directory. The three structural rules the
-tree encodes — all Cypher in one file, thin route handlers, mappers as the only record-aware
-module — are the ones a reviewer will be walked through, so nothing in this plan erodes them.
+**Structure Decision**: single Next.js App Router project, essentially as
+`docs/wexa-ai-SCAFFOLD.md` §5 lays it out. The three structural rules the tree encodes — all
+Cypher in one file, thin route handlers, mappers as the only record-aware module — are the ones a
+reviewer will be walked through, so nothing here erodes them.
+
+**Amended after v1.0.0**: `api/` and `hooks/` are two top-level directories SCAFFOLD §5 does not
+list. `api/` deliberately mirrors `app/api/` name for name, so a route handler and the hook that
+calls it are found together; the cost is two directories called `api` in one repo, which was
+accepted knowingly rather than overlooked. `hooks/` exists so that no custom hook is ever defined
+inside a component file.
 
 ## Implementation Sequence
 
@@ -336,7 +360,7 @@ Two agents, split by **who owns the file** rather than who has an opinion about 
 | Agent | Owns | Commits |
 |---|---|---|
 | `/ui-ux-pro-max` | design system, the ten primitives, every visual component, in-component copy, the accessibility and 375px passes | 23 |
-| `/senior-fe-engineer` | Cypher, mappers, route handlers, page wiring, SWR, seed scripts, tests, build gates, README | 52 |
+| `/senior-fe-engineer` | Cypher, mappers, route handlers, page wiring, the `api/` query hooks, seed scripts, tests, build gates, README | 52 |
 
 The standing brief for `/ui-ux-pro-max` — build to the visual standard of a current AI-company
 product surface, and keep every primitive in `components/ui/` — is written once in

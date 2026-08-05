@@ -58,8 +58,9 @@ Inherited by all 52 integration commits.
 > `docs/wexa-ai-draft.md` §8, which is wrong in five places. All of it lives in `lib/queries.ts`.
 > Route handlers read params → `read()` → map → return, and past ~20 lines logic has leaked out
 > of `lib/`. `lib/mappers.ts` is the only module that sees a driver record, and it must not
-> filter, sort, or compute. SWR owns fetched data; React `useState` owns UI state; there is no
-> global store. Shares are 0–1 fractions until `lib/format.ts` renders them.
+> filter, sort, or compute. The query cache owns fetched data and is reached only through the
+> per-endpoint hooks in `api/`; React `useState` owns UI state; there is no global store. Shares
+> are 0–1 fractions until `lib/format.ts` renders them.
 
 ---
 
@@ -224,6 +225,25 @@ the signal the boundary broke.
 
 ---
 
+## Phase 10 — after v1.0.0
+
+C01–C75 delivered v1.0.0 and are a closed record: the subjects above are the subjects that were
+committed, and none of them is rewritten when a later decision reverses them. What follows is
+everything that landed after that tag.
+
+| # | Subject | Owner | Gate |
+|---|---|---|---|
+| **C76** | `refactor(client): extract the search debounce into hooks/useDebounce` | `senior-fe-engineer` | No custom hook is defined inside a component file anywhere in the repo |
+| **C77** | `refactor(client): replace SWR with TanStack Query behind api/ hooks` | `senior-fe-engineer` | Retry policy provably unchanged — 503 only, 2 s / 4 s / 8 s, three attempts, 400 and 404 immediate. No component calls `useQuery` or names a URL. `QueryClient` constructed per client, never at module scope. Four gates green |
+
+**C77 reverses a locked decision** (SCAFFOLD §1, "React state + SWR"), on the maintainer's
+explicit call after the trade was put to them. The honest accounting is in `CLAUDE.md` under
+Stack: SWR was sufficient for the seven read queries this app issues, and the swap bought a
+uniform per-endpoint hook layer rather than a missing capability. Recorded here so the reversal is
+visible rather than inferred from a diff.
+
+---
+
 ## Ownership summary
 
 | Agent | Commits | Where |
@@ -232,7 +252,7 @@ the signal the boundary broke.
 | `/senior-fe-engineer` | 52 | everything else |
 
 The line is **who owns the file**, not who has an opinion about it. Markup, tokens, copy and
-states belong to `ui-ux-pro-max`; the SWR call feeding a component, the mapper behind it and the
+states belong to `ui-ux-pro-max`; the `api/` hook feeding a component, the mapper behind it and the
 query behind that belong to `senior-fe-engineer` (R23).
 
 ---

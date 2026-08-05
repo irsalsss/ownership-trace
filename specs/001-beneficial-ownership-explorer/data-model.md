@@ -68,9 +68,19 @@ CREATE CONSTRAINT person_id IF NOT EXISTS
 CREATE CONSTRAINT jurisdiction_code IF NOT EXISTS
   FOR (j:Jurisdiction) REQUIRE j.code IS UNIQUE;
 
-CREATE TEXT INDEX company_name_lower IF NOT EXISTS
+CREATE INDEX company_name_lower IF NOT EXISTS
   FOR (c:Company) ON (c.nameLower);
 ```
+
+> **Amended 2026-08-05 (R25).** The fourth statement was specified as `CREATE TEXT INDEX`, for
+> the reason given below. **CognoDB rejects that syntax** — `syntax error at position 7: expected
+> (, got IDENT ("TEXT")` — and offers only `CREATE INDEX` (RANGE) and `CREATE FULLTEXT INDEX`.
+> `EXPLAIN` also returns no plan rows there, so index usage cannot be read off a plan and is
+> evidenced by timing instead. The range index is created for the equality and prefix lookups it
+> can serve, Q7's `CONTAINS` is accepted as a scan, and the cost is **measured**: ~740 ms for a
+> two-character fragment over 3,022 companies including the round trip, inside SC-007's 3 s
+> budget. Recorded in the README rather than left as an unstated compromise. `FULLTEXT` is the
+> escape hatch if the dataset ever grows an order of magnitude.
 
 `MERGE` without the uniqueness constraint is a full scan. On 256 MB that is felt on the first
 seed run, not the hundredth.
@@ -83,9 +93,14 @@ index that is dead code (Principle III) sitting on top of a performance defect (
 ### Teardown (`seed:reset`)
 
 ```cypher
-MATCH (n)
-CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS;
+MATCH (n) WITH n LIMIT 1000 DETACH DELETE n RETURN count(*) AS deleted;
 ```
+
+> **Amended 2026-08-05 (R25).** Specified as
+> `MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS`. **CognoDB rejects that
+> syntax** — `expected a procedure name or '{' after CALL`. The batching moves into
+> `scripts/seed.ts`, which runs the statement above in a loop until it deletes nothing. Same
+> batch size, same guarantee, one round trip per batch, and still on an autocommit session.
 
 Not a bare `MATCH (n) DETACH DELETE n`. Roughly 4,200 nodes and their relationships in one
 transaction is a single write buffer on a 256 MB instance, and the failure arrives as an OOM

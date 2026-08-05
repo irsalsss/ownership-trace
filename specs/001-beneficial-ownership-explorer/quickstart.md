@@ -117,6 +117,23 @@ MATCH (p:Probe) RETURN count(p) AS leftover;
 `cycleIds` `['a1','b1','c1','a1']` then `['a1','b2','c2','a1']`, in that order and identical on a
 re-run. Then `leftover = 0`.
 
+> **Amended 2026-08-05 (R25).** Run against CognoDB, the query as written above returns **zero
+> rows**, and the two `DISTINCT`/`ORDER BY` behaviours it was written to test are never reached.
+> Use the shipped form from `lib/queries.ts` for this probe — the expected output is unchanged:
+>
+> ```cypher
+> MATCH (c:Probe {id:'a1'})-[rels:OWNS*1..5]->(:Probe)-[:OWNS]->(c)
+> WITH DISTINCT [n IN nodes(rels) | n.name] + [c.name] AS cycle,
+>               [n IN nodes(rels) | n.id]   + [c.id]   AS cycleIds
+> RETURN cycle, cycleIds
+> ORDER BY size(cycle), cycleIds
+> LIMIT 5;
+> ```
+>
+> The failure list below still applies verbatim, with one addition: **zero rows** means the
+> single-segment form was used, and CognoDB's node-unique variable-length expansion cannot close
+> a loop. That is the finding, not a bug in the probe.
+
 Each part of that is a specific failure:
 
 - **Three rows** — the parallel edge leaked. `DISTINCT` is not collapsing on the node list.
@@ -336,7 +353,7 @@ code.
 **There are four data views, not three.** Search, the owner list, the compare result, **and the
 flags panel** — the flags panel issues its own request to its own endpoint, so it has its own
 four states and neither of the page-level fallbacks covers them: `app/error.tsx` catches
-render-time throws, not a failed SWR fetch, and `app/company/[id]/loading.tsx` resolves before
+render-time throws, not a failed client fetch, and `app/company/[id]/loading.tsx` resolves before
 either client fetch settles. Run the table against the flags panel specifically:
 
 - **Loading** — a flag-shaped skeleton inside the panel, not a spinner and not a blank gap.
@@ -422,7 +439,7 @@ On `/company/<cascadia-id>`, switch the owners panel to its diagram form.
 With the network tab open, switch written → diagram → written, then reload the same company at
 the same threshold.
 
-**Pass**: switching issues **no request** — both forms read the same SWR result — and preserves
+**Pass**: switching issues **no request** — both forms read the same cached result — and preserves
 the active threshold and the selected person. The written list is unchanged when you return to
 it. The reload produces an **identical arrangement**: same nodes at the same coordinates. Two
 runs that differ mean a nondeterministic ranker or a randomised tiebreak reached `graphLayout.ts`,

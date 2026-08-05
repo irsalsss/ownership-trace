@@ -132,12 +132,18 @@ V exists to prevent.
 **Decision**: the company page issues two Q1 fetches: one at the active threshold and one at
 the fixed default of `0.25`. An owner is badged "new at this threshold" when their id appears
 in the active result and not in the baseline result. When `threshold >= 0.25` the baseline
-fetch is the same request SWR already has cached and no badge can appear.
+fetch is the same request the query cache already holds and no badge can appear.
 
 **Rationale**: FR-014 defines "newly visible" against the disclosure line, not against the
-previous slider position. The baseline request is keyed `/owners?threshold=0.25`, which is the
-page's own first fetch, so in the common case it is a cache hit and costs nothing. SWR owns
-both, satisfying Principle IV's "server data MUST NOT be mirrored into React state".
+previous slider position. Both calls go through `api/useFetchOwners.ts`, whose key is
+`['companies', id, 'owners', threshold]`, and the baseline's key is the page's own first fetch,
+so in the common case it is a cache hit and costs nothing. The query cache owns both,
+satisfying Principle IV's "server data MUST NOT be mirrored into React state".
+
+**Amended after v1.0.0**: the baseline call is passed `enabled: false` above `0.25` rather than
+a null key, and a disabled query keeps its cached data instead of reporting `undefined`. The
+`threshold >= 0.25` guard in `newlyVisibleIds` is therefore load-bearing, not merely an
+optimisation — remove it and stale baseline rows can badge owners at or above the default.
 
 **Alternatives rejected**:
 - Computing the flag in Q1. It needs a second aggregation pass at a fixed threshold inside the
@@ -217,7 +223,8 @@ openCypher without APOC, which Principle V forbids.
 ## R8. Threshold lives in React state; search is debounced at 250 ms
 
 **Decision**: the threshold is `useState` on `/company/[id]`, not a URL search param. The
-search input holds its own `useState` and feeds SWR through a 250 ms debounce.
+search input holds its own `useState` and feeds the search query through a 250 ms debounce, which
+lives in `hooks/useDebounce.ts` rather than inline in the component.
 
 **Rationale**: the spec asks for no shareable deep link at a specific threshold, and routing
 the slider through `searchParams` puts a Next router transition on every drag frame. The
@@ -233,9 +240,13 @@ stays available for the owner-list re-sort if that render ever measures slow.
 
 ## R9. Database-unreachable retry is bounded and 503-only
 
-**Decision**: SWR `onErrorRetry` retries only when the response status is 503, with backoff at
+**Decision**: the client retries only when the response status is 503, with backoff at
 2 s / 4 s / 8 s and a hard stop at three attempts. The loading copy switches after 2 s to
 acknowledge that the demo database can pause when idle. 400 / 404 never retry.
+
+**Amended after v1.0.0**: the policy is unchanged; only its expression moved. It was SWR's
+`onErrorRetry` in `lib/swr.ts`; it is now `retry` + `retryDelay` in `lib/query.ts`, applied once
+through `queryClientConfig` on the root `QueryClient` so that no hook in `api/` restates it.
 
 **Rationale**: `draft.md` §12 names first-request-after-pause as expected behaviour, not an
 outage, and calls handling it well "a signal, not a patch". Retrying a 400 loops forever on a
@@ -562,10 +573,10 @@ numbering gap does not go looking for a decision that was made and then quietly 
 | Agent | Owns | Commits |
 |---|---|---|
 | `/ui-ux-pro-max` | design system, primitives, every visual component, copy inside components, accessibility and responsive passes | 19 |
-| `/senior-fe-engineer` | Cypher, mappers, route handlers, page wiring, SWR, seed scripts, tests, build gates, README | 46 |
+| `/senior-fe-engineer` | Cypher, mappers, route handlers, page wiring, the `api/` query hooks, seed scripts, tests, build gates, README | 46 |
 
 The boundary is **who owns the file**, not who has an opinion about it. A component's markup,
-tokens and states belong to `ui-ux-pro-max`; the SWR call that feeds it, the mapper behind that,
+tokens and states belong to `ui-ux-pro-max`; the `api/` hook that feeds it, the mapper behind that,
 and the query behind that belong to `senior-fe-engineer`. Where a commit needs both — the
 "new at this threshold" badge is a set difference (R4) rendered as a badge — it is owned by the
 agent holding the **harder-to-reverse** half, which is the data logic.
@@ -642,12 +653,34 @@ Step 4, and `CLAUDE.md` (Stack table and the Do-not-install note). `data-model.m
 
 ---
 
+## R25. CognoDB is Neo4j-compatible, not Neo4j — four differences that changed the code
+
+**Added 2026-08-05, from the implementation pass, and it is the finding R15 exists to produce.**
+
+R15 made the CognoDB probe a blocking first task on the reasoning that the managed instance
+might reject something local Neo4j accepts. It did — four times, and the first was fatal to a
+query as designed.
+
+| Difference | Verified behaviour | Consequence |
+|---|---|---|
+| **Variable-length expansion is node-unique, not relationship-unique** | `(c)-[:OWNS*2..6]->(c)` returns 0 rows on a planted 3-cycle. A `*n..m` walk never revisits a node, so it cannot return to its start. A fixed-length pattern *can*, and `(a)-[:OWNS*1..6]->(m)-[:OWNS]->(a)` matches. | **Q5 as specified returns nothing, ever.** Rewritten as a bounded walk away from the subject plus one explicit closing hop. R10's termination argument survives and strengthens: node-uniqueness is stricter than relationship-isomorphism, so the `*1..6` bound is belt to its braces. |
+| **A `path` variable over a multi-segment pattern captures only the last segment** | `MATCH path = (a)-[:OWNS]->(b)-[:OWNS]->(c)-[:OWNS]->(a) RETURN nodes(path)` yields 2 nodes, not 4. A var-length *relationship* variable, by contrast, binds to a Path over its own segment. | The obvious Q5 rewrite silently produces a two-element cycle. The loop is rebuilt from `nodes(rels) + [c]`. Q1, Q2, Q3 and Q4 are unaffected: each uses one var-length segment, where `nodes()`, `relationships()` and `reduce()` behave exactly as documented. |
+| **`DISTINCT` does not collapse equal lists of node values** (it does collapse equal lists of strings) | The two-parallel-edge probe returned 3 rows under `WITH DISTINCT nodes(path)`, 2 under `DISTINCT` over the projected id and name lists. | Q5 takes `DISTINCT` over the id and name lists. This is the exact defect the second `quickstart.md` Step 0 probe was written to catch, caught by that probe. |
+| **`CREATE TEXT INDEX` and `CALL … IN TRANSACTIONS` are syntax errors; `EXPLAIN` returns no plan** | Only `CREATE INDEX` (RANGE) and `CREATE FULLTEXT INDEX` parse. `PROFILE` runs the query but emits no plan rows. | R16's TEXT index is unavailable, so Q7's `CONTAINS` is a scan whose cost is **measured** (~740 ms over 3,022 companies, inside SC-007) rather than assumed, and T021's "`EXPLAIN` shows the index" acceptance is replaced by that measurement. Teardown batches in `scripts/seed.ts` instead. All four recorded in the README. |
+
+The pattern across all four is the same one R16–R20 share: **every difference is invisible on a
+hand-made graph and decisive on the real one**, and none of them fails loudly. Q5 returns an
+empty list, which reads exactly like "this company has no circular ownership" — the single most
+plausible-looking wrong answer the app could give.
+
+---
+
 ## Unknowns remaining
 
 None. Every `NEEDS CLARIFICATION` raised while filling Technical Context is resolved above.
 
-R16–R20 were added by a review pass over the Phase 1 artifacts rather than by a question the
-spec raised. They correct defects in the design itself, and each one shares a property worth
+R25 was added by the implementation pass; R16–R20 by a review pass over the Phase 1 artifacts,
+rather than by a question the spec raised. They correct defects in the design itself, and each one shares a property worth
 naming: **all five pass on a hand-made subgraph and fail on the real one.** Q7's null ordering
 needs 3,000 background companies to bite, Q1's unbounded `paths` needs a fan-out, Q8's cartesian
 product needs a company with several directors *and* several shareholders, Q3's tie needs two
