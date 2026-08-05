@@ -392,3 +392,8 @@ From SCAFFOLD §11. Current state:
 That last item matters more than it looks. Proving the deploy on day one is the
 difference between a build failure being a ten-minute problem and being an
 hour-46 catastrophe against a mandatory hosted-demo requirement.
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+<!-- SPECKIT END -->
