@@ -24,6 +24,16 @@ the follow-up interview.
 **Revisit if:** the app gains writes, auth, or a second consumer of the API. None
 of those are in scope for this assignment.
 
+> **Amended after v1.0.0 — the State row.** SWR shipped through the whole build and was
+> replaced with `@tanstack/react-query` afterwards, on the maintainer's explicit call. The
+> rest of the row stands: there is still no global state, and every view still derives from
+> one company id and one threshold. Fetching now goes through one hook per endpoint in
+> `api/`, and components neither call `useQuery` nor name a URL. The reasoning, including
+> the admission that SWR was sufficient and the swap bought uniformity rather than a missing
+> capability, is in `CLAUDE.md` under Stack, and the reversal is logged as C77 in
+> `specs/001-beneficial-ownership-explorer/commits.md`. Every other row in this table is
+> unchanged and still locked.
+
 ---
 
 ## 2. Version baseline
@@ -134,15 +144,20 @@ Do not run `add` again for anything else without checking it against a screen in
 ### Step 3 — remaining dependencies
 
 ```bash
-npm i neo4j-driver@^5.28.0 swr
+npm i neo4j-driver@^5.28.0 @tanstack/react-query
 npm i -D tsx
 ```
 
 | Package | Runtime? | Why it earns its place |
 |---|---|---|
 | `neo4j-driver` | yes | The Bolt driver. The assignment explicitly requires the official driver. |
-| `swr` | yes | The threshold slider refetches on every change. `keepPreviousData` stops the owner list flashing empty mid-drag, and `isLoading` feeds the graded loading states. ~4 kB. |
+| `@tanstack/react-query` | yes | The threshold slider refetches on every change. `placeholderData: keepPreviousData` stops the owner list flashing empty mid-drag, and `isLoading` feeds the graded loading states. ~13 kB. |
 | `tsx` | dev | Runs `scripts/seed.ts` directly without a build step. |
+
+> **Amended after v1.0.0.** This step originally installed `swr`, at ~4 kB, and the whole
+> build shipped on it. The line above is what a fresh scaffold should now run. The extra
+> ~9 kB bought a uniform per-endpoint hook layer, not a capability SWR lacked — see the
+> amendment under §1.
 
 `clsx` is no longer listed separately — shadcn pulls it in and re-exports the
 combined helper as `cn()` from `lib/utils.ts`. Use `cn()`, not raw `clsx`.

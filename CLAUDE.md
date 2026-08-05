@@ -30,9 +30,9 @@ Resolved at scaffold time. Do not bump without a reason you can state.
 | TypeScript | ^5 | `strict: true` |
 | Tailwind CSS | ^4 | Oxide engine, **CSS-first config — there is no `tailwind.config.js`** |
 | neo4j-driver | ^5.28.3 | **pinned to 5.x on purpose** — see below |
-| SWR | ^2.5.0 | the only data-fetching layer on the client |
-| @xyflow/react | ^12.11.2 | **not installed yet** — ownership diagram, User Story 6 only. See below |
-| @dagrejs/dagre | ^3.1.0 | **not installed yet** — deterministic layered layout for that diagram |
+| @tanstack/react-query | ^5.101.4 | the only data-fetching layer on the client. Replaced SWR — see below |
+| @xyflow/react | ^12.11.2 | ownership diagram, User Story 6. Installed with the first Story 6 commit, as planned |
+| @dagrejs/dagre | ^3.1.0 | deterministic layered layout for that diagram |
 | tsx | ^4.23.5 | dev — runs `scripts/seed.ts` with no build step |
 | Vitest | ^4.1.10 | dev — Node environment only |
 | Package manager | npm | lockfile is `package-lock.json` |
@@ -44,7 +44,24 @@ to break API across a major. 6.x would probably negotiate down cleanly, but
 is not worth it here. If you verify 6.x works against CognoDB, record it in the
 README as a compatibility finding — do not silently bump the pin.
 
-**Why the two diagram packages are listed but not installed.** The supplementary
+**Why TanStack Query and not SWR.** SCAFFOLD §1 locked SWR, and the scaffold and
+all six user stories were built on it. It was replaced afterwards, deliberately,
+on the maintainer's call. The honest accounting: SWR was sufficient for the seven
+read queries this app issues, and the swap bought no capability the app was
+missing. What it bought was a per-endpoint hook layer in `api/` that reads the
+same way for all five endpoints, and a cache keyed structurally rather than by
+URL string. What it cost is roughly 9kb gzip and a `QueryClientProvider` at the
+root. If a reviewer asks why a locked decision moved, that is the answer — not
+that SWR fell short.
+
+The retry policy did **not** change and must not: 503 only, at 2s / 4s / 8s,
+three attempts. It moved from `onErrorRetry` in `lib/swr.ts` to `retry` +
+`retryDelay` in `lib/query.ts`, applied once via `queryClientConfig` so no hook
+in `api/` restates it. R9 is the reasoning and it still holds — CognoDB's free
+tier pauses when idle, so a 503 is normal operation, while a 400 or 404 will
+never become a 200 by asking again.
+
+**Why the two diagram packages waited.** They went in with the first Story 6 commit, not before. The supplementary
 ownership diagram is spec User Story 6, priority P6, and FR-039 gates it behind
 the path breakdown, the flags panel and the compare view all being finished —
 `docs/wexa-ai-draft.md` §14 permits a small supplementary graph at that point and
@@ -161,12 +178,25 @@ components/                   feature components (empty — see hand-off)
 components/ui/                shadcn primitives (empty — see hand-off)
 components/states/            loading / empty / not-found / error states
 
+api/                          one query hook per endpoint, the only useQuery callers
+  useFetchCompanies.ts        GET  /api/companies?q=          → Q7
+  useFetchCompany.ts          GET  /api/companies/[id]        → Q8
+  useFetchOwners.ts           GET  …/owners?threshold=        → Q1
+  useFetchFlags.ts            GET  …/flags?threshold=         → Q4+Q5+Q6
+  useFetchComparison.ts       POST /api/compare               → Q2+Q3
+
+hooks/                        shared client hooks, one per file
+  useDebounce.ts              delays a value, for throttling requests not renders
+
 lib/
   neo4j.ts                    driver singleton + read() helper
+  query.ts                    fetcher, FetchError, the 503-only retry policy
   queries.ts                  EVERY Cypher string, exported consts
+  limits.ts                   each query's LIMIT, for the views that disclose it
   types.ts                    domain types, hand-written
   mappers.ts                  driver record → domain type
   format.ts                   percent formatting, one place
+  threshold.ts                the 5–50% band + the 25% default, shared
   errors.ts                   driver error → HTTP status
 
 scripts/
@@ -188,12 +218,41 @@ components, not in the seed scripts' query paths. When a reviewer asks to see
 the queries, you open one file. This is the single highest-value structural
 decision in the repo — do not erode it "just this once".
 
+That file is also **server-only in practice**, which is why each query's `LIMIT`
+is mirrored in `lib/limits.ts` rather than exported from beside the query it
+belongs to. Three of the four views that disclose a truncated result (FR-009) are
+client components, and importing the query module to reach one number would ship
+every Cypher string in the application into the browser bundle. Change a `LIMIT`
+and change its entry in `lib/limits.ts` in the same edit.
+
 **Route handlers stay thin.** Read params → call `read()` → map → return. Past
 roughly 20 lines, logic has leaked out of `lib/` and belongs back there.
 
 **`lib/mappers.ts` is the only module that touches a driver record.** Nothing
 outside `lib/` should ever see a Neo4j record shape. Types cross that boundary,
 records do not.
+
+**`api/` mirrors `app/api/`, one client hook per route handler.** The two names
+are deliberately the same: `app/api/companies/[id]/owners/route.ts` is answered by
+`api/useFetchOwners.ts` and nothing else. A component never calls `useQuery` and
+never spells out a URL — if a fetch is happening, there is a hook in `api/` that
+owns it, so changing an endpoint's shape means opening exactly two files. These
+are query hooks, so they follow the `hooks/` rules below in every respect except
+location.
+
+**Every custom hook lives in `hooks/` (or `api/`, for query hooks), one per file,
+never inside a component.**
+The moment you write `function useSomething` in a `.tsx` file that also renders,
+extract it. This holds even for a hook with exactly one caller — a hook defined
+next to its only consumer is invisible to the next person who needs it, and it
+gets reimplemented rather than reused. The file is named for the hook it exports,
+so `hooks/useDebounce.ts` exports `useDebounce` and nothing else. No barrel.
+
+**`hooks/` is for React, `lib/` is for logic.** A module goes in `hooks/` only if
+it calls a React hook and is therefore unusable outside a component — that is the
+whole test. Pure functions stay in `lib/` even when only components call them,
+because `lib/` is the half of the repo that a Vitest run can reach without a
+renderer, and the test setup is Node-environment only.
 
 **`scripts/seed/core.ts` is the story; `background.ts` is noise.** Anything a
 screen depends on goes in `core.ts` and must read like prose. Mixing planted
@@ -212,7 +271,7 @@ Recorded in SCAFFOLD §1 so the reasoning survives into the interview.
 | ORM / OGM | **None** | The core query is path arithmetic over a variable-length path. No OGM expresses that, so raw Cypher gets written anyway — an OGM would only hide the artifact being graded. |
 | Type safety | Hand-written types + thin mappers | ~40 lines. Same guarantee, no dependency. |
 | API style | REST route handlers | Four read endpoints. tRPC/GraphQL is machinery for a problem that does not exist. |
-| Client state | React state + SWR | No global state. Every view derives from one company id and one threshold. |
+| Client state | React state + TanStack Query | No global store. Every view derives from one company id and one threshold. Was SWR through the whole build; swapped afterwards on the maintainer's call, reasoning under Stack. |
 | Styling | Tailwind v4 + shadcn/ui | shadcn copies source into the repo instead of hiding it in a package, so defaults are overridable. At 48 hours, assembly speed beats novelty. |
 | Icons | lucide-react | shadcn's default. One set, never a second. |
 | Hosting | Vercel | Zero-config for Next, free tier, preview URLs. |
@@ -224,13 +283,14 @@ in scope.
 
 - **React `useState`** — everything local. Company id, threshold, expanded rows,
   compare selection.
-- **SWR** — everything fetched. `keepPreviousData` is what stops the owner list
-  flashing empty mid-drag on the threshold slider; `isLoading` feeds the graded
-  loading states.
+- **TanStack Query, only through `api/`** — everything fetched. No component
+  calls `useQuery` directly; it calls the hook in `api/` that owns that endpoint.
+  `placeholderData: keepPreviousData` is what stops the owner list flashing empty
+  mid-drag on the threshold slider; `isLoading` feeds the graded loading states.
 - **No global store.** Redux, Zustand and Jotai are on the do-not-install list.
   If you feel you need one, the state is probably a URL param instead.
-- **Never** hold server data in React state that SWR already owns, and never
-  hold a pure UI toggle in SWR.
+- **Never** hold server data in React state that the query cache already owns,
+  and never put a pure UI toggle into the query cache.
 
 ### Do not install
 
@@ -284,8 +344,10 @@ tree clean; deleting it just re-creates the diff.
 
 ## Conventions
 
-- **Files:** components `PascalCase.tsx`; everything in `lib/` and `scripts/`
-  `camelCase.ts`; route files keep Next's mandated `route.ts` / `page.tsx`.
+- **Files:** components `PascalCase.tsx`; everything in `lib/`, `hooks/` and
+  `scripts/` `camelCase.ts`, which for a hook means the file is named for the
+  hook it exports (`hooks/useDebounce.ts` → `useDebounce`); route files keep
+  Next's mandated `route.ts` / `page.tsx`.
 - **Imports:** absolute `@/…` across module boundaries. Relative imports only
   within one directory (`scripts/seed.ts` → `./seed/core`), and in `scripts/`
   where a standalone `tsx` process runs outside Next's resolver.
@@ -331,28 +393,35 @@ No snapshot tests.
 
 ---
 
-## Scaffold status — what is real and what is a stub
+## Build status
+
+The scaffold phase is over: nothing in `lib/`, `app/` or `scripts/` is a stub any
+more. `specs/001-beneficial-ownership-explorer/tasks.md` carries the per-task
+record; the summary is that all six user stories are implemented, seeded and
+verified against live CognoDB.
 
 Real and working:
 
-- Next 16 + Tailwind v4 + ESLint + TypeScript, `npm run build` green
-- `lib/neo4j.ts` — driver singleton and `read()`, verbatim from SCAFFOLD §10
-- `lib/errors.ts` — driver error → HTTP status, including the CognoDB-paused
-  case that must surface as 503, not 500
-- `lib/format.ts` — percent helpers
-- All five route handlers — real param parsing and validation, `501` bodies
-- `scripts/seed.ts` — real connect/reset/teardown wiring, fails with
-  `Missing CognoDB credentials. Copy .env.example to .env.local.`
-- Vitest config, npm scripts, `.env.example`, gitignore negation
+- All eight queries in `lib/queries.ts`, each verified against CognoDB on the
+  full seeded dataset
+- All seven mappers, all five route handlers, all three pages, all four states on
+  all four data views
+- The seed: ~60 hand-authored scenario nodes plus 3,022 companies / 1,218 people
+  of deterministic background, idempotent across re-runs
+- Design system: shadcn primitives, SCAFFOLD §7 palette, IBM Plex, `lib/icons.ts`
+- US6's supplementary diagram, and the proof that deleting it breaks nothing
+- Four tests, `npm run lint && npm run typecheck && npm run build && npm run test`
+  all green, with the query tests reporting as run rather than skipped
 
-Stubbed, with the slot named and documented:
+**Not done, and each needs the maintainer rather than another pass:** the GitHub
+push and Vercel connection (T004), the re-verification against the hosted URL
+(T078), the screen recording (T079), and screenshots for the README.
 
-- `lib/queries.ts` — all eight queries are `TODO` placeholders
-- `lib/mappers.ts` — every mapper throws `not implemented`
-- `lib/types.ts` — shapes are provisional; reconcile against real projections
-- `scripts/seed/{core,background,constraints}.ts` — empty data, no generator
-- `app/page.tsx`, `app/company/[id]/page.tsx`, `app/compare/page.tsx` — one
-  heading each, boot only
+**Read the README's Compatibility section before touching `lib/queries.ts`.**
+CognoDB is Neo4j-compatible but is not Neo4j, and four differences changed the
+code — most importantly, a variable-length pattern there is node-unique and can
+never return to its own start, so `Q5_CIRCULAR_OWNERSHIP` is not written the way
+`contracts/cypher-queries.md` originally specified. Research R25 has the detail.
 
 ---
 
@@ -397,10 +466,12 @@ none. `app/globals.css` currently still has create-next-app's
    allowed to exist.
 5. Add the route handler. Read params → `read()` → map → return. Wrap in
    `try/catch` with `errorResponse(err)`.
-6. Fetch it with SWR from the component. `keepPreviousData: true` on anything
-   the threshold slider drives.
-7. Handle all four states: loading, empty, not-found, database-error. They are
-   graded.
+6. Add the query hook in `api/`, named `useFetch<Thing>`, one file. It is the
+   only thing that names the URL. `placeholderData: keepPreviousData` on anything
+   the threshold slider drives. Do not restate the retry policy — the root
+   `QueryClient` already carries it.
+7. Call that hook from the component and handle all four states: loading, empty,
+   not-found, database-error. They are graded.
 8. If it changes a number's precision, change `lib/format.ts` — not the call
    site.
 
@@ -416,15 +487,19 @@ From SCAFFOLD §11. Current state:
 - [x] Folder tree created, files stubbed
 - [x] `npm run seed` fails cleanly with a useful message when credentials are
       absent
-- [ ] Verification query from `draft.md` §5 passed **against CognoDB**
-- [ ] A throwaway script runs `PING` through `read()` against CognoDB
-- [ ] `components.json`, `lib/utils.ts` (`cn()`), ten `components/ui/`
-      primitives — design pass
-- [ ] Fonts loading, palette overriding shadcn's `:root`, one element on
-      `--primary` and one on `--flag` — design pass
-- [ ] `lib/icons.ts` — design pass
+- [x] Verification query from `draft.md` §5 passed **against CognoDB** —
+      `nodes = ['a','b','c']`, `product = 0.2`. The second probe, the one Q5
+      depends on, is where CognoDB's node-unique traversal was found (R25)
+- [x] A throwaway script runs `PING` through `read()` against CognoDB —
+      `[ { ok: 1 } ]`, a plain number, so `disableLosslessIntegers` is intact
+- [x] `components.json`, `lib/utils.ts` (`cn()`), ten `components/ui/`
+      primitives
+- [x] Fonts loading, palette overriding shadcn's `:root`, one element on
+      `--primary` (the threshold slider) and one on `--flag` (the flag panel)
+- [x] `lib/icons.ts`
 - [ ] Repo pushed to GitHub, Vercel connected, env vars set, one successful
-      deploy of the empty shell
+      deploy — **needs the maintainer's accounts.** Everything else on this list
+      is done and the build is deploy-ready.
 
 That last item matters more than it looks. Proving the deploy on day one is the
 difference between a build failure being a ten-minute problem and being an
@@ -451,7 +526,8 @@ Its design artifacts sit beside it and are the authority on their own subject:
 **Two agents build this, split by who owns the file** (research R23). `/ui-ux-pro-max` owns the
 design system, the ten primitives, every visual component, in-component copy, and the
 accessibility and 375px passes — 23 commits. `/senior-fe-engineer` owns Cypher, mappers, route
-handlers, page wiring, SWR, seed scripts, tests, build gates and the README — 52 commits. The
+handlers, page wiring, the `api/` query hooks, seed scripts, tests, build gates and the README —
+52 commits. The
 standing brief for each is in `commits.md` and is inherited by every commit that agent owns; do
 not restate it per commit, and do not let the "modern AI-company surface" brief reinterpret the
 amber rule, the no-dark-mode rule, or the denied-dependency list.
