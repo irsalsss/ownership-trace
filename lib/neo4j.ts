@@ -15,6 +15,14 @@ export function getDriver(): Driver {
         maxConnectionPoolSize: 10,
         disableLosslessIntegers: true,
         connectionAcquisitionTimeout: 10_000,
+        // The driver retries a transient failure for 30 seconds by default, so an
+        // unreachable database made the graded 503 state take half a minute to
+        // appear while the page sat on skeletons. Measured against a dead host:
+        // 31 s before, ~5 s after. The client already retries a 503 at 2 s / 4 s /
+        // 8 s (lib/query.ts), which is the layer where a paused free-tier instance
+        // should be waited out — visibly, with a working retry, not by blocking a
+        // request for thirty seconds (FR-030, R9).
+        maxTransactionRetryTime: 4_000,
       }
     )
   }
