@@ -1,9 +1,13 @@
 <!--
 Sync Impact Report
 ==================
-Version change: (template, unversioned) → 1.0.0
-Bump rationale: initial ratification. Every placeholder replaced, and the document is
-reconciled against the source brief docs/wexa-ai.pdf.
+Version change: (template, unversioned) → 1.0.0 → 1.0.1
+Bump rationale: 1.0.0 was the initial ratification — every placeholder replaced, document
+reconciled against the source brief docs/wexa-ai.pdf. 1.0.1 is a PATCH: no principle added,
+removed or redefined. It retracts two incorrect claims this report made about
+docs/wexa-ai-draft.md §5 (that file was already right about both the 256 MB figure and the
+.cloud host) and records that the .com host defect has been fixed at its two real sites,
+.env.example and CLAUDE.md.
 
 Principles defined (all new, template placeholders had no prior content):
   [PRINCIPLE_1_NAME] → I. Single Source of Truth
@@ -22,9 +26,12 @@ Added sections:
 Removed sections: none.
 
 Corrections against docs/wexa-ai.pdf §3:
-  - Free tier RAM is 256 MB, not 512 MB. draft.md §5 is wrong; constitution now states 256.
-  - Connection URI host is *.databases.cognodb.cloud, not .com. draft.md §5 and the
-    committed .env.example are wrong. Flagged below as a live defect.
+  - Free tier RAM is 256 MB. draft.md §5 already states 256; the earlier note here claiming
+    draft.md said 512 was itself wrong and is retracted.
+  - Connection URI host is *.databases.cognodb.cloud, not .com. draft.md §5 already states
+    .cloud. The wrong spelling lived in .env.example and CLAUDE.md only; both are corrected
+    as of 1.0.1. Note that console.cognodb.com, the web console, does end in .com — only
+    the database host is .cloud.
   - The brief states the password is shown exactly once. draft.md §5 claims the console
     reveal button works. Treated as unverified; the brief wins until proven otherwise.
 
@@ -40,8 +47,10 @@ Templates requiring updates:
      work types; no principle mandates a new category)
   ✅ .claude/skills/speckit-*/SKILL.md    (all load this file by path at runtime; no stale
      principle names embedded)
-  ⚠ .env.example (pending) COGNODB_URI host must become *.databases.cognodb.cloud
-  ⚠ docs/wexa-ai-draft.md §5 (pending) 512 MB → 256 MB, .com → .cloud
+  ✅ .env.example COGNODB_URI host corrected to *.databases.cognodb.cloud (1.0.1)
+  ✅ CLAUDE.md Environment block corrected to .cloud, with the console-vs-database host
+     distinction spelled out so the fix does not get reverted by a plausible-looking edit
+  ✅ docs/wexa-ai-draft.md §5 needed no change: it already says 256 MB and .cloud
   ⚠ README.md (pending) must carry: "Why a graph database?", data model diagram, data
      provenance note, c0 limits note. Tracked by draft.md §13, not restated here.
 
@@ -227,9 +236,11 @@ Treat it that way: store it in `.env.local` and in Vercel project settings the m
 issued. Do not rely on being able to reveal it again.
 
 **Connection URI.** The host is `bolt+s://<instance-id>.databases.cognodb.cloud`, ending in
-**`.cloud`**, per the brief §3. The `.com` spelling currently in `.env.example` and in
-`docs/wexa-ai-draft.md` §5 is wrong and MUST be corrected before the first connection
-attempt.
+**`.cloud`**, per the brief §3. `console.cognodb.com`, the web console, does end in `.com`;
+the database host does not, and the two MUST NOT be conflated. A `.com` database host fails
+with a DNS error, which reads nothing like an auth or credential problem and costs time to
+diagnose. The spelling was wrong in `.env.example` and `CLAUDE.md` and was corrected in
+1.0.1; `docs/wexa-ai-draft.md` §5 was already correct.
 
 **Data provenance.** All ownership data is synthetic and MUST be stated as such in the
 README and visible in the UI framing. Names are fictional. The stated reason is that open
@@ -328,4 +339,4 @@ table with the simpler alternative that was rejected and why. An unjustified vio
 blocks the change. The final gate is the one the assignment itself sets: every code path
 must be explainable line by line in a follow up interview.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-05 | **Last Amended**: 2026-08-05
+**Version**: 1.0.1 | **Ratified**: 2026-08-05 | **Last Amended**: 2026-08-05

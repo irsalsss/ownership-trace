@@ -73,6 +73,10 @@ COGNODB_USER=cognodb
 COGNODB_PASSWORD=
 ```
 
+The host ends in **`.cloud`**, per `docs/wexa-ai.pdf` §3. `console.cognodb.com` is the
+console and does end in `.com`; the database host does not. Getting this wrong fails the
+first connection attempt with a DNS error, not an auth error.
+
 - `.env.example` is committed. `.gitignore` carries `.env*` with a
   `!.env.example` negation.
 - `.env.local` is **never** committed. No password reaches git history.
