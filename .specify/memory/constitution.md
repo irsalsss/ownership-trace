@@ -1,7 +1,12 @@
 <!--
 Sync Impact Report
 ==================
-Version change: (template, unversioned) → 1.0.0
+Version change: 1.0.0 → 1.0.1
+Bump rationale: PATCH. A factual correction, no principle added, removed or redefined. The
+connection URI host stated under "Operational constraints" was .cloud, taken from the brief;
+it is .com. No gate changes, so no downstream plan needs re-checking.
+
+Prior entry — (template, unversioned) → 1.0.0
 Bump rationale: initial ratification. Every placeholder replaced, document reconciled
 against the source brief docs/wexa-ai.pdf. Nothing is downstream of this file yet, so the
 diagram sub-principle under VII and the requirement-based dependency policy are folded into
@@ -25,10 +30,12 @@ Removed sections: none.
 
 Corrections against docs/wexa-ai.pdf §3:
   - Free tier RAM is 256 MB. draft.md §5 already states 256.
-  - Connection URI host is *.databases.cognodb.cloud, not .com. draft.md §5 already states
-    .cloud. The wrong spelling lived in .env.example and CLAUDE.md only; both are corrected.
-    Note that console.cognodb.com, the web console, does end in .com — only the database
-    host is .cloud.
+  - Connection URI host: SUPERSEDED at 1.0.1, see below. The 1.0.0 entry read "the host is
+    *.databases.cognodb.cloud, not .com", following the brief. Checked against DNS and a live
+    Bolt handshake on 2026-08-05, the opposite is true: cognodb.cloud is NXDOMAIN at the apex,
+    and the provisioned instance answers on *.databases.cognodb.com. The brief §3 is wrong on
+    this point. .env.example, CLAUDE.md, quickstart.md, both docs/ files and this file now say
+    .com. console.cognodb.com, the web console, is a separate host from the database.
   - The brief states the password is shown exactly once. draft.md §5 claims the console
     reveal button works. Treated as unverified; the brief wins until proven otherwise.
 
@@ -59,10 +66,14 @@ Templates requiring updates:
      work types; no principle mandates a new category)
   ✅ .claude/skills/speckit-*/SKILL.md    (all load this file by path at runtime; no stale
      principle names embedded)
-  ✅ .env.example COGNODB_URI host corrected to *.databases.cognodb.cloud
-  ✅ CLAUDE.md Environment block corrected to .cloud, with the console-vs-database host
-     distinction spelled out so the fix does not get reverted by a plausible-looking edit
-  ✅ docs/wexa-ai-draft.md §5 needed no change: it already says 256 MB and .cloud
+  ✅ .env.example COGNODB_URI host set to *.databases.cognodb.com (1.0.1)
+  ✅ CLAUDE.md Environment block set to .com, carrying the DNS and Bolt evidence so the fix
+     does not get reverted by a plausible-looking edit back toward the brief (1.0.1)
+  ✅ docs/wexa-ai-draft.md §5 host set to .com with the correction to the brief recorded
+     inline; its 256 MB figure was already correct (1.0.1)
+  ✅ docs/wexa-ai-SCAFFOLD.md §6 .env.example block set to .com (1.0.1)
+  ✅ specs/001-beneficial-ownership-explorer/quickstart.md environment block and the
+     inverted DNS troubleshooting row set to .com (1.0.1)
   ⚠ README.md (pending) must carry: "Why a graph database?", data model diagram, data
      provenance note, c0 limits note. Tracked by draft.md §13, not restated here.
 
@@ -263,12 +274,14 @@ The brief states the CognoDB password is displayed exactly once at instance crea
 Treat it that way: store it in `.env.local` and in Vercel project settings the moment it is
 issued. Do not rely on being able to reveal it again.
 
-**Connection URI.** The host is `bolt+s://<instance-id>.databases.cognodb.cloud`, ending in
-**`.cloud`**, per the brief §3. `console.cognodb.com`, the web console, does end in `.com`;
-the database host does not, and the two MUST NOT be conflated. A `.com` database host fails
-with a DNS error, which reads nothing like an auth or credential problem and costs time to
-diagnose. The spelling was wrong in `.env.example` and `CLAUDE.md` and is corrected in both;
-`docs/wexa-ai-draft.md` §5 was already correct.
+**Connection URI.** The host is `bolt+s://<instance-id>.databases.cognodb.com`, ending in
+**`.com`**. The brief §3 says `.cloud` and it is wrong: the `cognodb.cloud` zone is NXDOMAIN
+at the apex, so no host under it can ever resolve, while `<instance-id>.databases.cognodb.com`
+resolves and negotiates Bolt 5.4. Verified against the provisioned instance on 2026-08-05.
+`console.cognodb.com` is the web console and is a different host from the database; the two
+MUST NOT be conflated. A `.cloud` database host fails with a DNS error, which reads nothing
+like an auth or credential problem and costs time to diagnose. Take the URI from the console
+verbatim and do not edit it toward the brief.
 
 **Data provenance.** All ownership data is synthetic and MUST be stated as such in the
 README and visible in the UI framing. Names are fictional. The stated reason is that open
@@ -367,4 +380,4 @@ table with the simpler alternative that was rejected and why. An unjustified vio
 blocks the change. The final gate is the one the assignment itself sets: every code path
 must be explainable line by line in a follow up interview.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-05 | **Last Amended**: 2026-08-05
+**Version**: 1.0.1 | **Ratified**: 2026-08-05 | **Last Amended**: 2026-08-05

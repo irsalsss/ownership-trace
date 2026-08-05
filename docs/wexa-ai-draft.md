@@ -127,9 +127,18 @@ enough for this app.
 
 Connection details come from the CognoDB console:
 
-- URI form: `bolt+s://<instance-id>.databases.cognodb.cloud`
+- URI form: `bolt+s://<instance-id>.databases.cognodb.com`
 - Username: `cognodb`
 - Password: shown exactly once at instance creation
+
+**Correction to the brief.** `docs/wexa-ai.pdf` §3 gives the URI form as
+`bolt+s://<instance-id>.databases.cognodb.cloud`, and earlier revisions of this
+document transcribed that `.cloud` verbatim. It is wrong. Checked 2026-08-05
+against the provisioned instance: `cognodb.cloud` is NXDOMAIN at the apex, so
+neither `databases.cognodb.cloud` nor any instance under it can resolve, while
+`<instance-id>.databases.cognodb.com` resolves and completes a Bolt handshake
+negotiating protocol 5.4. `console.cognodb.com` is the web console and is a
+separate host from the database. Take the URI from the console verbatim.
 
 **Free tier (c0) limits: 0.5 vCPU burstable, 256 MB RAM, 1 GB disk, up to 200
 connections.** These are tight. They drive three hard rules:

@@ -83,14 +83,28 @@ the actionable message `lib/neo4j.ts` throws.
 ## Environment
 
 ```bash
-COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.cloud
+COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.com
 COGNODB_USER=cognodb
 COGNODB_PASSWORD=
 ```
 
-The host ends in **`.cloud`**, per `docs/wexa-ai.pdf` §3. `console.cognodb.com` is the
-console and does end in `.com`; the database host does not. Getting this wrong fails the
-first connection attempt with a DNS error, not an auth error.
+**The host ends in `.com`, not `.cloud` — the brief is wrong here.**
+`docs/wexa-ai.pdf` §3 states the URI form as
+`bolt+s://<instance-id>.databases.cognodb.cloud`, and `docs/wexa-ai-draft.md` §5 transcribes
+that faithfully. It does not match the instance CognoDB actually provisions. Verified
+2026-08-05 against the live instance:
+
+| Host | DNS | Bolt |
+|---|---|---|
+| `cognodb.cloud` (apex) | NXDOMAIN | — |
+| `databases.cognodb.cloud` | NXDOMAIN | — |
+| `<instance-id>.databases.cognodb.cloud` | NXDOMAIN | — |
+| `<instance-id>.databases.cognodb.com` | resolves | handshake OK, protocol **5.4** |
+
+The `cognodb.cloud` zone does not exist at all, so `.cloud` cannot ever have worked. Use the
+URI the console hands you verbatim and do not "correct" it toward the brief. Getting this
+wrong fails the first connection attempt with a DNS error, not an auth error, which is why
+it reads nothing like a credentials problem.
 
 - `.env.example` is committed. `.gitignore` carries `.env*` with a
   `!.env.example` negation.

@@ -105,7 +105,11 @@ The spec is derived from `docs/wexa-ai.pdf` (the brief, highest authority) and
 not a spec-level concern, so it is recorded here and was fixed at its source rather than
 written into the requirements:
 
-- Brief §3 gives the connection host as `*.databases.cognodb.cloud`. `.env.example` and
-  `CLAUDE.md` said `.com`; both are now corrected. `docs/wexa-ai-draft.md` §5 was already
-  correct on this and on the 256 MB memory figure — the constitution's Sync Impact Report
-  claimed otherwise and has been corrected.
+- Brief §3 gives the connection host as `*.databases.cognodb.cloud`, and every file was
+  aligned to that. **Reversed on 2026-08-05: the brief is wrong.** `cognodb.cloud` is
+  NXDOMAIN at the apex, so nothing under it resolves; the provisioned instance answers on
+  `<instance-id>.databases.cognodb.com` and negotiates Bolt 5.4. The host is `.com`
+  everywhere now — `.env.example`, `CLAUDE.md`, `quickstart.md`, both `docs/` files and the
+  constitution (1.0.1). The brief remains the highest authority on requirements; it is not
+  an authority on what DNS answers. The 256 MB memory figure in `docs/wexa-ai-draft.md` §5
+  was and is correct.

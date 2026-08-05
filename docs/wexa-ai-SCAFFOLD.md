@@ -300,10 +300,13 @@ planted patterns impossible to find, and those patterns are the demo.
 ### `.env.example` — commit this
 
 ```bash
-COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.cloud
+COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.com
 COGNODB_USER=cognodb
 COGNODB_PASSWORD=
 ```
+
+The host is `.com`, not the `.cloud` the brief states. Correction and evidence in
+`docs/wexa-ai-draft.md` §5 and in `CLAUDE.md` "Environment".
 
 ### `.env.local` — never commit
 

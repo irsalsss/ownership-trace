@@ -23,14 +23,17 @@ cp .env.example .env.local
 ```
 
 ```bash
-COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.cloud
+COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.com
 COGNODB_USER=cognodb
 COGNODB_PASSWORD=<shown exactly once at instance creation>
 ```
 
-The host ends in **`.cloud`**. `console.cognodb.com` is the web console and does end in `.com`;
-the database host does not. Getting it wrong fails with a DNS error that reads nothing like a
-credential problem.
+The host ends in **`.com`**. The assignment brief (`docs/wexa-ai.pdf` §3, transcribed into
+`docs/wexa-ai-draft.md` §5) says `.cloud`; that is wrong. The `cognodb.cloud` zone does not
+resolve at any level — apex, `databases.` or instance — while
+`<instance-id>.databases.cognodb.com` resolves and completes a Bolt 5.4 handshake. Verified
+2026-08-05. Paste the URI the console gives you and do not adjust it toward the brief. Getting
+it wrong fails with a DNS error that reads nothing like a credential problem.
 
 `.env.local` is never committed. `.gitignore` carries `.env*` with a `!.env.example` negation.
 
@@ -477,7 +480,7 @@ running until Wexa responds.
 
 | Symptom | Cause |
 |---|---|
-| DNS error on connect | `COGNODB_URI` host ends in `.com`. It must be `.cloud`. |
+| DNS error on connect | `COGNODB_URI` host ends in `.cloud`. It must be `.com` — the brief's `.cloud` zone does not exist. |
 | `Missing CognoDB credentials` from `npm run seed` | `.env.local` absent. `--env-file-if-exists` reports this instead of `node: .env.local: not found`. |
 | `{low, high}` in a response | `disableLosslessIntegers: true` was lost from the driver options. |
 | `reduce` returns `264000` | Stakes were seeded as 0–100 integers. They are 0–1 fractions. |
