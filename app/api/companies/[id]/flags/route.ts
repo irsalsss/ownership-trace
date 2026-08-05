@@ -1,13 +1,29 @@
-import { ApiError, errorResponse } from '@/lib/errors'
-
-const DEFAULT_THRESHOLD = 0.25
+import { errorResponse } from '@/lib/errors'
+import {
+  toCircularFlag,
+  toDormantShareholderFlag,
+  toSubThresholdFlag,
+} from '@/lib/mappers'
+import { read } from '@/lib/neo4j'
+import {
+  Q4_SUB_THRESHOLD_AGGREGATION,
+  Q5_CIRCULAR_OWNERSHIP,
+  Q6_DORMANT_SHAREHOLDER,
+} from '@/lib/queries'
+import { parseThreshold } from '@/lib/request'
 
 /**
  * GET /api/companies/:id/flags?threshold=<0–1> → Q4 + Q5 + Q6.
  *
- * Three queries, one endpoint, one flat `Flag[]` response. The UI renders a
- * single panel, so splitting this into three round trips would buy nothing but
+ * Three queries, one endpoint, one flat `Flag[]` so the panel maps once and
+ * switches once. Splitting this into three round trips would buy nothing but
  * three loading states.
+ *
+ * Only Q5 ignores the threshold — a cycle is structural, not proportional. That
+ * decision is made here, server-side, and not re-litigated in the panel.
+ *
+ * `[]` is a definite result: the clean bidder must produce it, and the panel
+ * says "no flags found" rather than rendering an empty box.
  */
 export async function GET(
   req: Request,
@@ -15,26 +31,19 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const raw = new URL(req.url).searchParams.get('threshold')
-    const threshold = raw === null ? DEFAULT_THRESHOLD : Number(raw)
+    const threshold = parseThreshold(new URL(req.url).searchParams.get('threshold'))
 
-    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
-      throw new ApiError('BAD_REQUEST', 'threshold must be a number between 0 and 1')
-    }
+    const [subThreshold, circular, dormant] = await Promise.all([
+      read(Q4_SUB_THRESHOLD_AGGREGATION, { companyId: id, threshold }),
+      read(Q5_CIRCULAR_OWNERSHIP, { companyId: id }),
+      read(Q6_DORMANT_SHAREHOLDER, { companyId: id }),
+    ])
 
-    // const [circular, shared, opaque] = await Promise.all([
-    //   read(Q4_CIRCULAR_OWNERSHIP, { id }),
-    //   read(Q5_SHARED_OWNER_FLAG, { id, threshold }),
-    //   read(Q6_OPAQUE_CHAIN, { id, threshold }),
-    // ])
-    // return Response.json([...circular, ...shared, ...opaque].map(toFlag))
-    return Response.json(
-      {
-        error: 'NOT_IMPLEMENTED',
-        message: `Q4/Q5/Q6 unwritten for id ${id} at threshold ${threshold} — see lib/queries.ts`,
-      },
-      { status: 501 }
-    )
+    return Response.json([
+      ...subThreshold.map(toSubThresholdFlag),
+      ...circular.map(toCircularFlag),
+      ...dormant.map(toDormantShareholderFlag),
+    ])
   } catch (err) {
     return errorResponse(err)
   }
