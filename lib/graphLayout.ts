@@ -1,0 +1,66 @@
+/**
+ * US6 — dagre, behind one module.
+ *
+ * `components/` never imports dagre, so swapping the layout engine is a one-file
+ * change. More importantly, every setting that could make the arrangement vary
+ * is fixed here:
+ *
+ *   - `rankdir: 'TB'` — an edge runs owner → company owned, so ranking sources
+ *     above targets puts owners above the companies they own and leaves the
+ *     subject at the base of the picture.
+ *   - fixed node dimensions, fixed separations, fixed `ranker`.
+ *   - **no randomised tie-breaking, and nodes and edges are fed in a stable
+ *     order.** FR-045 requires the same model to produce the same coordinates on
+ *     every call, and SC-016 makes that a test: two loads of the same company at
+ *     the same threshold must lay out identically. A physics simulation cannot
+ *     satisfy that, which is why the three force-directed libraries were passed
+ *     over on the requirement rather than on a rule (R24).
+ */
+
+import dagre from '@dagrejs/dagre'
+import type { DiagramModel, DiagramNode } from '@/lib/types'
+
+export const NODE_WIDTH = 190
+export const NODE_HEIGHT = 56
+
+export interface PositionedNode extends DiagramNode {
+  x: number
+  y: number
+}
+
+export function layout(model: DiagramModel): PositionedNode[] {
+  const graph = new dagre.graphlib.Graph()
+  graph.setGraph({
+    rankdir: 'TB',
+    ranker: 'longest-path',
+    nodesep: 42,
+    ranksep: 78,
+    marginx: 16,
+    marginy: 16,
+  })
+  graph.setDefaultEdgeLabel(() => ({}))
+
+  // Sorted, so the input order cannot vary between renders even if the model was
+  // assembled from a Map whose insertion order changed.
+  const nodes = [...model.nodes].sort((a, b) => a.id.localeCompare(b.id))
+  const edges = [...model.edges].sort((a, b) => a.id.localeCompare(b.id))
+
+  for (const node of nodes) {
+    graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT })
+  }
+  for (const edge of edges) {
+    graph.setEdge(edge.source, edge.target)
+  }
+
+  dagre.layout(graph)
+
+  return nodes.map(node => {
+    const positioned = graph.node(node.id)
+    return {
+      ...node,
+      // dagre reports a centre; React Flow positions from the top-left corner.
+      x: positioned.x - NODE_WIDTH / 2,
+      y: positioned.y - NODE_HEIGHT / 2,
+    }
+  })
+}
