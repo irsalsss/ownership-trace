@@ -19,6 +19,15 @@ import { resolve } from 'node:path'
  * `.env.local` on its own — without this the suite runs the format test only
  * and reports green having proved nothing (research R13). Only the `lib`
  * project needs it; nothing under `components/` touches the driver.
+ *
+ * **`.mts`, not `.ts`.** There is no `"type": "module"` in `package.json`, so a
+ * `.ts` config is loaded as CommonJS while its body is ESM — Vite warns about
+ * exactly that, and the warning is a deprecation: `configLoader: 'native'` is
+ * planned to become the default and will not accept the file at all. The two
+ * ways out are this extension or `"type": "module"` at the root, and the second
+ * one changes module resolution for every other `.js` config in the repo
+ * (PostCSS in particular) to fix one file. Vitest resolves `vitest.config.mts`
+ * without any further configuration.
  */
 export default defineConfig(({ mode }) => ({
   resolve: {

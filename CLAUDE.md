@@ -417,7 +417,8 @@ Two consequences worth knowing before the next `npx shadcn add`:
 
 ## Testing
 
-Vitest, two projects (`vitest.config.ts`):
+Vitest, two projects (`vitest.config.mts` — the `.mts` extension is load-bearing;
+see the note in that file):
 
 | Project | Environment | Include | Proves |
 |---|---|---|---|

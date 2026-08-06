@@ -299,7 +299,7 @@ proving here is the data model, not that a button renders.
 | `lib/graph.test.ts` | The diagram model draws a shared entity once, and that the layout is deterministic |
 
 The query tests reach the database through `.env.local`, which
-`vitest.config.ts` loads with Vite's `loadEnv`. Without that they would skip and
+`vitest.config.mts` loads with Vite's `loadEnv`. Without that they would skip and
 the suite would report green having proved nothing.
 
 ## Structure
