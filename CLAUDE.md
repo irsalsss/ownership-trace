@@ -493,8 +493,8 @@ Real and working:
   of deterministic background, idempotent across re-runs
 - Design system: shadcn primitives, SCAFFOLD §7 palette, IBM Plex, `lib/icons.ts`
 - US6's supplementary diagram, and the proof that deleting it breaks nothing
-- 239 tests across 25 files — 106 in the `lib` project (the data model, the
-  priority) and 133 in the `components` project. `npm run lint && npm run
+- 273 tests across 26 files — 126 in the `lib` project (the data model, the
+  priority) and 147 in the `components` project. `npm run lint && npm run
   typecheck && npm run build && npm run test` all green, with the query tests
   reporting as run rather than skipped
 - The GitHub push: `github.com/irsalsss/ownership-trace`, public, no credential

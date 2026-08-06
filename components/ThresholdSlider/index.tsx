@@ -9,9 +9,10 @@ import { MAX_THRESHOLD, MIN_THRESHOLD } from '@/lib/threshold'
  * The disclosure threshold, 5% to 50%, default 25%.
  *
  * The value lives in one `useState` on the page — never in a URL search param and
- * never in SWR (R8). It is UI state that *keys* a fetch; making it server state
- * would mean the owner list and the flags panel could disagree about what the
- * current threshold is.
+ * never in the query cache (R8). It is UI state that *keys* a fetch; TanStack
+ * Query holds what came back at that key, not the key itself. Putting the
+ * threshold in the cache would mean the owner list and the flags panel could
+ * disagree about what the current threshold is.
  *
  * The API accepts the full [0, 1] range. This 5–50% band is a client constraint:
  * below 5% every filler holding in the graph appears, and above 50% the question
