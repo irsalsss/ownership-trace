@@ -410,12 +410,26 @@ Real and working:
   of deterministic background, idempotent across re-runs
 - Design system: shadcn primitives, SCAFFOLD §7 palette, IBM Plex, `lib/icons.ts`
 - US6's supplementary diagram, and the proof that deleting it breaks nothing
-- Four tests, `npm run lint && npm run typecheck && npm run build && npm run test`
-  all green, with the query tests reporting as run rather than skipped
+- 24 tests across three files, `npm run lint && npm run typecheck && npm run build
+  && npm run test` all green, with the query tests reporting as run rather than
+  skipped
+- The GitHub push: `github.com/irsalsss/ownership-trace`, public, no credential
+  anywhere in the tree or in history
+- The deploy: **https://ownership-trace.vercel.app/**, env vars set (T004)
 
-**Not done, and each needs the maintainer rather than another pass:** the GitHub
-push and Vercel connection (T004), the re-verification against the hosted URL
-(T078), the screen recording (T079), and screenshots for the README.
+**Not done:** the re-verification against the hosted URL (T078 — no longer
+blocked, it just needs a pass against the live site) and the screen recording
+(T079). The README's six screenshots are in `docs/screenshots/`, captured from a
+local run against live CognoDB.
+
+**The diagram is controlled React Flow — never pass it an object literal.**
+`components/OwnershipDiagram.tsx` hoists `FIT_VIEW_OPTIONS` and `PRO_OPTIONS` to
+module constants and wraps its three handlers in `useCallback`. That is not
+tidiness: React Flow's `StoreUpdater` uses the tracked prop *values* as its
+effect dependency array, so a per-render `fitViewOptions` object wrote to the
+store on every render and drove an unbounded `setNodes` cycle. The first hosted
+build died on React error #185. The comment above those constants carries the
+detail.
 
 **Read the README's Compatibility section before touching `lib/queries.ts`.**
 CognoDB is Neo4j-compatible but is not Neo4j, and four differences changed the
@@ -497,9 +511,9 @@ From SCAFFOLD §11. Current state:
 - [x] Fonts loading, palette overriding shadcn's `:root`, one element on
       `--primary` (the threshold slider) and one on `--flag` (the flag panel)
 - [x] `lib/icons.ts`
-- [ ] Repo pushed to GitHub, Vercel connected, env vars set, one successful
-      deploy — **needs the maintainer's accounts.** Everything else on this list
-      is done and the build is deploy-ready.
+- [x] Repo pushed to GitHub — public at `irsalsss/ownership-trace`
+- [x] Vercel connected, env vars set, one successful deploy — live at
+      **https://ownership-trace.vercel.app/**
 
 That last item matters more than it looks. Proving the deploy on day one is the
 difference between a build failure being a ten-minute problem and being an

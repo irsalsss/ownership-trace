@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import {
   Background,
   Handle,
@@ -8,6 +8,7 @@ import {
   ReactFlow,
   type Edge,
   type Node,
+  type NodeChange,
   type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -16,6 +17,36 @@ import { percent } from '@/lib/format'
 import { layout, NODE_HEIGHT, NODE_WIDTH } from '@/lib/graphLayout'
 import { Building2, User } from '@/lib/icons'
 import type { BeneficialOwner, DiagramModel } from '@/lib/types'
+
+/*
+  Module constants, not object literals in the JSX, and this one is load-bearing.
+
+  React Flow's `StoreUpdater` tracks a fixed list of props and uses their values
+  *as its effect's dependency array*, comparing each by identity:
+
+      else if (fieldName === 'fitViewOptions')
+          store.setState({ fitViewOptions: fieldValue })
+      }, fieldsToTrack.map((fieldName) => props[fieldName]))
+
+  `fitViewOptions` is on that list. A fresh `{ padding: 0.18 }` per render made
+  the dependency array differ every render, so the effect wrote to the store
+  every render; with `fitViewQueued` set, the node queue re-arms `setNodes`
+  through `requestAnimationFrame`, that notifies subscribers, and each
+  notification schedules another React update. Production died on React error
+  #185 — "Maximum update depth exceeded" — with `setNodes` at the bottom of the
+  stack. Hoisting the object is the whole fix.
+
+  `proOptions` is not on the tracked list, so it was never part of the loop; it
+  is hoisted to keep the rule "no object literals on this element" simple enough
+  that the next edit cannot get it wrong.
+
+  `nodeTypes` sits with them for the same reason: it is a mapping object handed
+  to the same element, and the rule "nothing on `<ReactFlow>` is built during
+  render" is only enforceable if it is visible in one place.
+*/
+const FIT_VIEW_OPTIONS = { padding: 0.18 }
+const PRO_OPTIONS = { hideAttribution: false }
+const NODE_TYPES = { entity: EntityNode }
 
 /**
  * US6 — the supplementary diagram form of a panel that already exists.
@@ -89,6 +120,85 @@ export function OwnershipDiagram({
     [positioned, emphasised, selectedId, highlightIds]
   )
 
+  /*
+    These three are `useCallback` rather than inline for a reason that is not
+    style. React Flow's `SelectionListener` holds `onSelectionChange` in an
+    effect's dependency array, so an inline function re-runs that effect on
+    every render and fires the handler when no selection changed — which can
+    clear a selection the written list owns. Stable identities keep it firing
+    only when the selection actually moved.
+  */
+  const handleSelectionChange = useCallback(
+    ({ nodes: selection }: { nodes: Node[] }) => {
+      const next = selection[0]?.id ?? null
+      if (next !== selectedId) onSelect(next)
+    },
+    [selectedId, onSelect]
+  )
+
+  const handleNodeClick = useCallback(
+    (_: unknown, node: Node) => {
+      if (node.id === selectedId) onSelect(null)
+    },
+    [selectedId, onSelect]
+  )
+
+  const handlePaneClick = useCallback(() => onSelect(null), [onSelect])
+
+  /*
+    Present on purpose, and empty on purpose — the emptiness is the point, so do
+    not "clean it up".
+
+    `nodes` above is a controlled prop, which sets `hasDefaultNodes` to false in
+    the store. Read `triggerNodeChanges` in the bundle
+    (`node_modules/@xyflow/react/dist/esm/index.mjs`, ~line 3511):
+
+        triggerNodeChanges: (changes) => {
+          const { onNodesChange, setNodes, nodes, hasDefaultNodes } = get()
+          if (changes?.length) {
+            if (hasDefaultNodes) { … }
+            onNodesChange?.(changes)
+          }
+        }
+
+    With `hasDefaultNodes` false and no `onNodesChange`, every change the library
+    produces — selection included — is computed and then dropped on the floor.
+    Selection still reached the page only because `getSelectionChanges` (~line
+    775) is called with `mutateItem = true` and writes `item.selected` straight
+    into `nodeLookup`, and an unrelated `setState({ nodesSelectionActive: … })`
+    then happened to notify zustand so `onSelectionChange` re-read it. That is an
+    ordering detail inside somebody else's store, not a contract, and a patch
+    release is allowed to reorder it.
+
+    So the change stream is subscribed to explicitly. It writes nothing back:
+    `selected` is derived from the `selectedId` prop, and applying a change here
+    would fight the controlled model and re-introduce the render loop that error
+    #185 came from. It is `useCallback` because `onNodesChange` is in
+    `reactFlowFieldsToTrack` (~line 206) — an unstable identity re-runs the
+    `StoreUpdater` effect on every render, which is the same defect by a
+    different prop.
+  */
+  const handleNodesChange = useCallback((_changes: NodeChange[]) => {}, [])
+
+  /*
+    Remounting key. `fitView` only arms itself when its prop *value* changes, and
+    it is the constant `true`, so React Flow fits the viewport once at mount and
+    never again. Every manual escape is off by design (FR-045/FR-046 — see the
+    note on the element), so when the threshold slider widens the model, dagre
+    hands back a taller graph into the same fixed-height box and the new nodes
+    render below the fold with no way to reach them. Changing the key remounts,
+    which re-arms the fit; the picture genuinely changed, so that is correct.
+
+    `selectedId` and `highlightIds` are deliberately excluded. FR-046 requires
+    that selecting a person moves no node, and keying on selection would remount
+    and re-fit on every click — the exact re-layout-on-selection behaviour the
+    diagram is specified not to have. Only the model's shape belongs here.
+  */
+  const modelKey = useMemo(
+    () => `${model.nodes.map(node => node.id).join('|')}#${model.edges.length}`,
+    [model.nodes, model.edges]
+  )
+
   const edges: Edge[] = useMemo(
     () =>
       model.edges.map(edge => ({
@@ -122,7 +232,9 @@ export function OwnershipDiagram({
     <div className="space-y-3">
       <div className="h-[420px] rounded-md border border-border bg-card">
         <ReactFlow
+          key={modelKey}
           nodes={nodes}
+          onNodesChange={handleNodesChange}
           edges={edges}
           nodeTypes={NODE_TYPES}
           /*
@@ -135,22 +247,25 @@ export function OwnershipDiagram({
             for the pointer and the keyboard alike, and Escape arrives through it
             as an empty selection.
           */
-          onSelectionChange={({ nodes: selection }) => {
-            const next = selection[0]?.id ?? null
-            if (next !== selectedId) onSelect(next)
-          }}
+          onSelectionChange={handleSelectionChange}
           /*
             Clicking the already-selected node is the one case the selection
             change cannot carry: React Flow treats a click on a selected node as
             a no-op, so nothing changes and nothing fires. This is what makes a
             second click close it again.
           */
-          onNodeClick={(_, node) => {
-            if (node.id === selectedId) onSelect(null)
-          }}
-          onPaneClick={() => onSelect(null)}
+          onNodeClick={handleNodeClick}
+          onPaneClick={handlePaneClick}
           fitView
-          fitViewOptions={{ padding: 0.18 }}
+          fitViewOptions={FIT_VIEW_OPTIONS}
+          /*
+            React Flow defaults `minZoom` to 0.5 and `fitView` clamps to it, so a
+            graph taller than roughly twice the container simply cannot be fitted
+            — and with panning and zooming off, whatever spills out is
+            unreachable. A deep chain at a low threshold clears 840px easily.
+            0.2 buys the headroom; the fit still stops as soon as the graph fits.
+          */
+          minZoom={0.2}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable
@@ -160,7 +275,7 @@ export function OwnershipDiagram({
           zoomOnPinch={false}
           zoomOnDoubleClick={false}
           preventScrolling={false}
-          proOptions={{ hideAttribution: false }}
+          proOptions={PRO_OPTIONS}
         >
           <Background gap={20} color="var(--border)" />
         </ReactFlow>
@@ -229,8 +344,15 @@ export function SelectedOwnerChains({
         {owner.name} — {percent(owner.effective)} across {owner.pathCount}{' '}
         {owner.pathCount === 1 ? 'chain' : 'chains'}
       </p>
-      {owner.paths.map((path, index) => (
-        <PathBreakdown key={index} path={path} />
+      {/*
+        Keyed by the route itself, not by index. A path *is* its sequence of
+        nodes, so the joined ids are unique within one owner's list by
+        construction, and they stay attached to the same chain when the
+        threshold reorders or drops paths — an index key would have React reuse
+        one chain's expanded state for a different chain.
+      */}
+      {owner.paths.map(path => (
+        <PathBreakdown key={path.nodes.map(node => node.id).join('>')} path={path} />
       ))}
     </div>
   )
@@ -255,7 +377,7 @@ function EntityNode({ data }: NodeProps) {
     <div
       style={{ width: NODE_WIDTH, minHeight: NODE_HEIGHT }}
       className={[
-        'rounded-md border px-3 py-2 text-left transition-opacity',
+        'rounded-md border px-3 py-2 text-left motion-safe:transition-opacity',
         entity.isSubject
           ? 'border-primary bg-accent'
           : entity.isMeetingPoint
@@ -267,13 +389,23 @@ function EntityNode({ data }: NodeProps) {
     >
       <Handle type="target" position={Position.Top} className="!opacity-0" />
       <div className="flex items-start gap-2">
-        <Icon
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          role="img"
-          aria-label={entity.kind === 'Person' ? 'Person' : 'Company'}
-        />
+        {/*
+          The glyph is decorative. Labelling it made a screen reader announce
+          "Person" and only then the person's name, which is the kind arriving
+          before the thing it describes and reads as a stray word.
+        */}
+        <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium leading-tight">{entity.name}</p>
+          {/*
+            The kind is still announced, just after the name and as text rather
+            than as a property of an image. The `<details>` fallback below names
+            entities without ever saying which are people, so dropping it here
+            would drop it from the page.
+          */}
+          <p className="truncate text-xs font-medium leading-tight">
+            {entity.name}
+            <span className="sr-only">, {entity.kind}</span>
+          </p>
           {entity.effective !== undefined ? (
             <p className="font-mono text-xs tabular-nums text-muted-foreground">
               {percent(entity.effective)}
@@ -289,4 +421,3 @@ function EntityNode({ data }: NodeProps) {
   )
 }
 
-const NODE_TYPES = { entity: EntityNode }

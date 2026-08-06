@@ -48,7 +48,37 @@ export function layout(model: DiagramModel): PositionedNode[] {
   for (const node of nodes) {
     graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT })
   }
-  for (const edge of edges) {
+
+  /*
+    Only edges whose endpoints both exist get laid out. `graph.setEdge` will
+    happily invent a node for an id it has not seen, and an invented node has no
+    width and no height, which walks NaN through dagre's arithmetic and hands
+    React Flow coordinates it cannot place. One dangling edge would therefore
+    corrupt the position of every node, not just its own.
+
+    A dangling edge is unreachable from today's model builders and would be a bug
+    in whoever built the model — but this runs inside a `useMemo` during render,
+    under `app/error.tsx` and nothing nearer, so throwing would replace the whole
+    company page over a fault in the one view that is specified to be
+    supplementary and deletable (SC-018). Dropping the edge costs a line in the
+    picture; the written views beside it remain the complete record either way.
+    So: skip, and say so where a developer will see it.
+  */
+  const known = new Set(nodes.map(node => node.id))
+  const drawable = edges.filter(edge => known.has(edge.source) && known.has(edge.target))
+
+  if (process.env.NODE_ENV !== 'production' && drawable.length !== edges.length) {
+    for (const edge of edges) {
+      if (!known.has(edge.source) || !known.has(edge.target)) {
+        console.warn(
+          `graphLayout: dropped edge ${edge.id} (${edge.source} → ${edge.target}) — ` +
+            'the model does not contain both endpoints.'
+        )
+      }
+    }
+  }
+
+  for (const edge of drawable) {
     graph.setEdge(edge.source, edge.target)
   }
 

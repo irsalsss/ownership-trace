@@ -6,6 +6,39 @@ with the multiplication chain shown rather than hidden.
 
 Next.js 16 (App Router, Turbopack) · React 19 · Tailwind v4 · CognoDB over Bolt.
 
+**Live: [ownership-trace.vercel.app](https://ownership-trace.vercel.app/)**
+
+---
+
+## What it looks like
+
+Search a company, or start from one of the four bidders.
+
+![Landing page with the search field and the four bidder chips](docs/screenshots/01-landing.jpg)
+
+![Search results after typing "harbor"](docs/screenshots/02-search.jpg)
+
+Expanding an owner writes out every chain and its multiplication. Robert Chen
+reaches Cascadia twice: `0.80 × 0.60 × 0.55 = 26.4%` and `0.45 × 0.30 = 13.5%`,
+summing to 39.9%.
+
+![Robert Chen expanded, showing both chains and the arithmetic](docs/screenshots/03-path-breakdown.jpg)
+
+The same result as a diagram — supplementary, never the primary view, and drawn
+from the already-fetched result rather than a second query.
+
+![The ownership diagram for Cascadia, Robert Chen at the top and both routes down to the company](docs/screenshots/04-diagram.jpg)
+
+Red flags. Diane Okafor holds 27% of Harborline with no single chain above 9%,
+and a dormant shell holds shares directly.
+
+![The flags panel on Harborline, sub-threshold aggregation and a dormant shareholder](docs/screenshots/05-flags.jpg)
+
+Compare the bidders and the shared owner falls out: Robert Chen controls two of
+the four, and the chains meet at Meridian Asset Group.
+
+![The compare view, Robert Chen holding Cascadia at 39.9% and Summit Ridge at 29.1%](docs/screenshots/06-compare.jpg)
+
 ---
 
 ## The problem this answers
@@ -296,7 +329,4 @@ asserted.
 
 ## Still outstanding
 
-- **Screenshots and the screen recording.** Not yet captured.
-- **The hosted deployment.** The repo is not yet pushed to GitHub and Vercel is
-  not yet connected, so the three environment variables are not yet set there and
-  the demo has not been re-verified against the hosted URL.
+- **The screen recording.** Not yet captured.
