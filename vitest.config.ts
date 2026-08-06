@@ -3,25 +3,48 @@ import { loadEnv } from 'vite'
 import { resolve } from 'node:path'
 
 /**
- * Node-environment only, on purpose.
+ * Two projects, because this repo tests two different things in two different
+ * environments and one `environment` field cannot serve both.
  *
- * SCAFFOLD §4: do not test React components. The reviewer's doubt is about the
- * data model, so tests prove the Cypher and the path arithmetic — nothing else.
- * There is deliberately no jsdom and no Testing Library in this repo.
+ * `lib`   — Node. The data model: Cypher, mappers, path arithmetic, formatting.
+ *           This is the half SCAFFOLD §4 called for and it stays the priority:
+ *           the reviewer's doubt is about the graph, not about the DOM.
+ * `components` — jsdom + Testing Library. Added deliberately after the fact, on
+ *           the maintainer's call, reversing SCAFFOLD §4's "no component tests"
+ *           and the do-not-install entry for `@testing-library/*` and `jsdom`.
+ *           CLAUDE.md § Testing records the reversal so it is not a silent one.
  *
  * `loadEnv` is what makes the query tests real. They are guarded by
  * `describe.skipIf(!process.env.COGNODB_URI)`, and Vitest does not read
  * `.env.local` on its own — without this the suite runs the format test only
- * and reports green having proved nothing (research R13).
+ * and reports green having proved nothing (research R13). Only the `lib`
+ * project needs it; nothing under `components/` touches the driver.
  */
 export default defineConfig(({ mode }) => ({
-  test: {
-    environment: 'node',
-    include: ['{lib,scripts}/**/*.test.ts'],
-    env: loadEnv(mode, process.cwd(), ''),
-    testTimeout: 30_000,
-  },
   resolve: {
     alias: { '@': resolve(import.meta.dirname, '.') },
+  },
+  test: {
+    projects: [
+      {
+        resolve: { alias: { '@': resolve(import.meta.dirname, '.') } },
+        test: {
+          name: 'lib',
+          environment: 'node',
+          include: ['{lib,scripts}/**/*.test.ts'],
+          env: loadEnv(mode, process.cwd(), ''),
+          testTimeout: 30_000,
+        },
+      },
+      {
+        resolve: { alias: { '@': resolve(import.meta.dirname, '.') } },
+        test: {
+          name: 'components',
+          environment: 'jsdom',
+          include: ['components/**/*.test.tsx'],
+          setupFiles: ['./vitest.setup.ts'],
+        },
+      },
+    ],
   },
 }))

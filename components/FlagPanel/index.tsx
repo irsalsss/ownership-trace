@@ -1,55 +1,8 @@
 import Link from 'next/link'
+import { cappedDisclosure, flagKey } from '@/lib/flags'
 import { percent } from '@/lib/format'
 import { TriangleAlert } from '@/lib/icons'
-import { QUERY_LIMITS } from '@/lib/limits'
-import type { Flag, FlagKind } from '@/lib/types'
-
-/**
- * Each kind is capped by its own query, so truncation is tested per kind.
- *
- * The single `flags.length === 35` test this replaces was the sum of three
- * independent `LIMIT`s, and a sum only fires when all three max out at once:
- * twenty truncated sub-threshold flags with no loop and no dormant shareholder
- * came to twenty, matched nothing, and the cap went undisclosed — the exact
- * silence FR-009 forbids.
- */
-const FLAG_CAPS: Record<FlagKind, number> = {
-  'sub-threshold-aggregation': QUERY_LIMITS.SUB_THRESHOLD_FLAGS,
-  'circular-ownership': QUERY_LIMITS.CIRCULAR_FLAGS,
-  'dormant-shareholder': QUERY_LIMITS.DORMANT_FLAGS,
-}
-
-const FLAG_NOUNS: Record<FlagKind, string> = {
-  'sub-threshold-aggregation': 'owners whose holdings add up',
-  'circular-ownership': 'ownership loops',
-  'dormant-shareholder': 'dormant shareholders',
-}
-
-/** The kinds that came back at their own cap, so the panel can name each one. */
-function cappedKinds(flags: Flag[]): FlagKind[] {
-  const counts = new Map<FlagKind, number>()
-  for (const flag of flags) {
-    counts.set(flag.kind, (counts.get(flag.kind) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .filter(([kind, count]) => count === FLAG_CAPS[kind])
-    .map(([kind]) => kind)
-}
-
-/**
- * A stable key per flag. `key={index}` reorders with the threshold, because Q4's
- * rows come and go as it moves while Q5's and Q6's do not.
- */
-function flagKey(flag: Flag): string {
-  switch (flag.kind) {
-    case 'sub-threshold-aggregation':
-      return `${flag.kind}:${flag.personId}`
-    case 'circular-ownership':
-      return `${flag.kind}:${flag.cycleIds.join('>')}`
-    case 'dormant-shareholder':
-      return `${flag.kind}:${flag.companyId}`
-  }
-}
+import type { Flag } from '@/lib/types'
 
 /**
  * The red flags on a company: one `.map()` and one `switch (flag.kind)`.
@@ -78,7 +31,7 @@ export function FlagPanel({ flags }: { flags: Flag[] }) {
     )
   }
 
-  const capped = cappedKinds(flags)
+  const disclosure = cappedDisclosure(flags)
 
   return (
     <div className="space-y-3">
@@ -99,14 +52,8 @@ export function FlagPanel({ flags }: { flags: Flag[] }) {
         ))}
       </ul>
 
-      {capped.length > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Showing{' '}
-          {capped
-            .map(kind => `the first ${FLAG_CAPS[kind]} ${FLAG_NOUNS[kind]}`)
-            .join(', and ')}
-          . There may be more.
-        </p>
+      {disclosure ? (
+        <p className="text-xs text-muted-foreground">{disclosure}</p>
       ) : null}
     </div>
   )

@@ -34,7 +34,11 @@ Resolved at scaffold time. Do not bump without a reason you can state.
 | @xyflow/react | ^12.11.2 | ownership diagram, User Story 6. Installed with the first Story 6 commit, as planned |
 | @dagrejs/dagre | ^3.1.0 | deterministic layered layout for that diagram |
 | tsx | ^4.23.5 | dev — runs `scripts/seed.ts` with no build step |
-| Vitest | ^4.1.10 | dev — Node environment only |
+| Vitest | ^4.1.10 | dev — two projects, Node for `lib/`, jsdom for `components/` |
+| jsdom | ^29.1.1 | dev — **pinned to 29**, 30 requires Node `^24.15.0` and this repo runs 24.0.1 |
+| @testing-library/react | ^16.3.2 | dev — component tests. Reverses a locked decision, see Testing |
+| @testing-library/jest-dom | ^7.0.0 | dev — the DOM matchers, loaded in `vitest.setup.ts` |
+| @testing-library/user-event | ^14.6.3 | dev — real interaction rather than synthetic events |
 | Package manager | npm | lockfile is `package-lock.json` |
 
 **Why neo4j-driver 5.x and not 6.x.** CognoDB documents Bolt 5.0–5.4. The 6.x
@@ -84,7 +88,9 @@ npm run build        # next build (Turbopack)
 npm run start        # serve the production build
 npm run lint         # eslint
 npm run typecheck    # tsc --noEmit
-npm run test         # vitest run
+npm run test         # vitest run — both projects
+npm run test:lib     # the data model only (node)
+npm run test:components  # the components only (jsdom)
 npm run test:watch   # vitest
 npm run seed         # tsx --env-file-if-exists=.env.local scripts/seed.ts
 npm run seed:reset   # same, tears the graph down first
@@ -174,9 +180,14 @@ app/
     companies/[id]/flags/route.ts    GET  ?threshold=  → Q4+Q5+Q6
     compare/route.ts                 POST              → Q2+Q3
 
-components/                   feature components (empty — see hand-off)
-components/ui/                shadcn primitives (empty — see hand-off)
-components/states/            loading / empty / not-found / error states
+components/                   one folder per component — see "Component folders"
+  OwnerList/index.tsx           the component
+  OwnerList/index.test.tsx      its test, beside it
+  ui/<name>/index.tsx           shadcn primitives
+  states/<Name>/index.tsx       loading / empty / not-found / error states
+
+test/                         test-only helpers, importable from either project
+  renderWithQuery.tsx           render inside a QueryClientProvider
 
 api/                          one query hook per endpoint, the only useQuery callers
   useFetchCompanies.ts        GET  /api/companies?q=          → Q7
@@ -198,6 +209,7 @@ lib/
   format.ts                   percent formatting, one place
   threshold.ts                the 5–50% band + the 25% default, shared
   errors.ts                   driver error → HTTP status
+  flags.ts                    the flag panel's caps, keys and disclosure sentence
 
 scripts/
   seed.ts                     entry point, --reset flag
@@ -303,7 +315,10 @@ in scope.
 | Framer Motion | One CSS transition on the owner list is the whole motion budget. |
 | dotenv | Node's `--env-file*` covers it. |
 | axios | `fetch` is built in. |
-| @testing-library/*, jsdom | Component tests are explicitly not wanted — see Testing. |
+| @vitejs/plugin-react | Wanted for the jsdom project and refused by npm — it peers on `@babel/core@^8.0.0-rc` through `@rolldown/plugin-babel`, which conflicts with the Babel 7 already in the tree. Vite 8's oxc transform handles the JSX without it, so nothing is missing. |
+
+`@testing-library/*` and `jsdom` were on this list and came off it. See Testing —
+the reversal is the maintainer's, and it is recorded rather than silent.
 
 No visualisation library is denied. `@xyflow/react` + `@dagrejs/dagre` draw the
 supplementary ownership diagram; `d3`, `cytoscape` and `react-force-graph` are
@@ -344,16 +359,21 @@ tree clean; deleting it just re-creates the diff.
 
 ## Conventions
 
-- **Files:** components `PascalCase.tsx`; everything in `lib/`, `hooks/` and
-  `scripts/` `camelCase.ts`, which for a hook means the file is named for the
-  hook it exports (`hooks/useDebounce.ts` → `useDebounce`); route files keep
-  Next's mandated `route.ts` / `page.tsx`.
+- **Files:** components are a `PascalCase/` folder holding `index.tsx` and
+  `index.test.tsx` — see "Component folders" below; everything in `lib/`,
+  `hooks/` and `scripts/` `camelCase.ts`, which for a hook means the file is
+  named for the hook it exports (`hooks/useDebounce.ts` → `useDebounce`); route
+  files keep Next's mandated `route.ts` / `page.tsx`.
 - **Imports:** absolute `@/…` across module boundaries. Relative imports only
   within one directory (`scripts/seed.ts` → `./seed/core`), and in `scripts/`
   where a standalone `tsx` process runs outside Next's resolver.
-- **Barrel exports: no.** No `index.ts` re-export files. Twelve modules do not
-  need an index, and barrels make "where does this come from" a two-hop
-  question in a codebase whose whole pitch is that you can walk it line by line.
+- **Barrel exports: no.** No `index.ts` that exists only to re-export other
+  modules. Barrels make "where does this come from" a two-hop question in a
+  codebase whose whole pitch is that you can walk it line by line. A
+  component's `index.tsx` **is** the component — it declares the thing it
+  exports and re-exports nothing, so it is not a barrel and the rule is
+  untouched. An `index.ts` in `lib/`, `hooks/`, `api/` or `scripts/` still is
+  one, and there are none.
 - **Query constants** are `SCREAMING_SNAKE_CASE` and carry their `Q<n>` number.
   The numbering matches `draft.md` §8 — it is shared vocabulary with the
   interview, keep it.
@@ -368,17 +388,79 @@ tree clean; deleting it just re-creates the diff.
 
 ---
 
+## Component folders
+
+Every component is a folder named for it, holding `index.tsx` and
+`index.test.tsx`:
+
+```
+components/OwnerList/index.tsx        the component
+components/OwnerList/index.test.tsx   its test
+components/ui/slider/index.tsx        shadcn primitives keep their lowercase names
+components/states/EmptyState/index.tsx
+```
+
+Import paths did not change and must not: `@/components/OwnerList` resolved to
+`OwnerList.tsx` before and resolves to `OwnerList/index.tsx` now. That is why the
+move touched no importing file, and it is the property to preserve — a component
+is addressed by its name, never by a path that includes `index`.
+
+Two consequences worth knowing before the next `npx shadcn add`:
+
+- **shadcn writes `components/ui/<name>.tsx`, not a folder.** A newly added
+  primitive arrives flat and has to be wrapped by hand to match. That is the
+  cost of this layout; it is paid once per primitive added.
+- **The folder name is the component's identity.** Renaming a component means
+  renaming its folder, not its file.
+
+---
+
 ## Testing
 
-Vitest, `environment: 'node'`, `include: ['{lib,scripts}/**/*.test.ts']`.
+Vitest, two projects (`vitest.config.ts`):
 
-**Do not test React components.** No jsdom, no Testing Library, and they are on
-the do-not-install list. Per SCAFFOLD §4 the reviewer's doubt is about the data
-model, so tests prove the Cypher and the path arithmetic and nothing else. Two
-or three real query tests against a local Neo4j container are worth more than
-fifty component assertions.
+| Project | Environment | Include | Proves |
+|---|---|---|---|
+| `lib` | node | `{lib,scripts}/**/*.test.ts` | the data model — Cypher, mappers, path arithmetic, error mapping, the retry policy |
+| `components` | jsdom | `components/**/*.test.tsx` | what a reader can actually see, reach and hear |
 
-No snapshot tests.
+```bash
+npm run test              # both
+npm run test:lib          # the data model only — no jsdom start-up
+npm run test:components   # the components only
+```
+
+**The `lib` project is the one SCAFFOLD §4 asked for and it stays the priority.**
+The reviewer's doubt is about the graph, not about the DOM, so a real query test
+against CognoDB is worth more than fifty component assertions. `loadEnv` is what
+makes those query tests real — without it they skip and the suite reports green
+having proved nothing (research R13).
+
+**The `components` project reverses a locked decision, deliberately.** SCAFFOLD
+§4 said not to test React components and put `@testing-library/*` and `jsdom` on
+the do-not-install list. That was overruled by the maintainer after the build was
+finished. The honest accounting: the data-model tests were never the thing at
+risk, and the component tests do not make them stronger. What they buy is that
+the four graded states, the FR-009 disclosure sentences, the amber rule and the
+accessible names are held by something other than a manual click-through. What
+they cost is four dev dependencies and a second environment.
+
+Rules that carry over unchanged:
+
+- **No snapshot tests.** A snapshot proves the markup did not change, which is
+  not a claim anybody made.
+- **Never suppress a lint rule to get a test green.** No `eslint-disable` for
+  `testing-library/*`. Those rules flag DOM-poking — reach for `getByRole` /
+  `getByLabelText` / `getByText`, or give the component the accessible name the
+  query needs. `components/CompanyFacts` grew an `aria-labelledby` on its
+  shareholder list for exactly that reason, and the list is better named for it.
+- **Pure logic belongs in `lib/`, not in a component that a test then renders to
+  reach it.** `lib/flags.ts` was extracted from `components/FlagPanel` on that
+  rule: the caps, the keys and the disclosure sentence are data questions, and
+  they are now proved in the Node project without a renderer.
+- **`jsdom` is pinned to 29.** 30 requires Node `^24.15.0` and this repo runs
+  24.0.1. Bumping it produces an `EBADENGINE` warning and then whatever a jsdom
+  built for a newer Node does on an older one.
 
 ---
 
@@ -410,9 +492,10 @@ Real and working:
   of deterministic background, idempotent across re-runs
 - Design system: shadcn primitives, SCAFFOLD §7 palette, IBM Plex, `lib/icons.ts`
 - US6's supplementary diagram, and the proof that deleting it breaks nothing
-- 24 tests across three files, `npm run lint && npm run typecheck && npm run build
-  && npm run test` all green, with the query tests reporting as run rather than
-  skipped
+- 239 tests across 25 files — 106 in the `lib` project (the data model, the
+  priority) and 133 in the `components` project. `npm run lint && npm run
+  typecheck && npm run build && npm run test` all green, with the query tests
+  reporting as run rather than skipped
 - The GitHub push: `github.com/irsalsss/ownership-trace`, public, no credential
   anywhere in the tree or in history
 - The deploy: **https://ownership-trace.vercel.app/**, env vars set (T004)
@@ -423,7 +506,7 @@ blocked, it just needs a pass against the live site) and the screen recording
 local run against live CognoDB.
 
 **The diagram is controlled React Flow — never pass it an object literal.**
-`components/OwnershipDiagram.tsx` hoists `FIT_VIEW_OPTIONS` and `PRO_OPTIONS` to
+`components/OwnershipDiagram/index.tsx` hoists `FIT_VIEW_OPTIONS` and `PRO_OPTIONS` to
 module constants and wraps its three handlers in `useCallback`. That is not
 tidiness: React Flow's `StoreUpdater` uses the tracked prop *values* as its
 effect dependency array, so a per-render `fitViewOptions` object wrote to the

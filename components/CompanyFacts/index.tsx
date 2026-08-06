@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { percent } from '@/lib/format'
 import { Building2, Landmark, User } from '@/lib/icons'
 import type { Company } from '@/lib/types'
@@ -15,6 +16,8 @@ import type { Company } from '@/lib/types'
  * code, which is why Q8 traverses `REGISTERED_IN` (R17).
  */
 export function CompanyFacts({ company }: { company: Company }) {
+  const shareholdersLabelId = useId()
+
   return (
     <div className="grid gap-8 md:grid-cols-2">
       <dl className="space-y-3 text-sm">
@@ -60,13 +63,21 @@ export function CompanyFacts({ company }: { company: Company }) {
       </dl>
 
       <div className="space-y-2">
-        <h3 className="text-sm text-muted-foreground">Direct shareholders</h3>
+        <h3 id={shareholdersLabelId} className="text-sm text-muted-foreground">
+          Direct shareholders
+        </h3>
         {company.shareholders.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No shareholding is recorded against this company.
           </p>
         ) : (
-          <ul className="divide-y divide-border border-y border-border text-sm">
+          // Named after its heading, so the two lists on this screen are
+          // distinguishable to a screen reader reading the list landmarks
+          // rather than the prose around them.
+          <ul
+            aria-labelledby={shareholdersLabelId}
+            className="divide-y divide-border border-y border-border text-sm"
+          >
             {company.shareholders.map((shareholder, index) => (
               <li
                 key={`${shareholder.name}-${index}`}
