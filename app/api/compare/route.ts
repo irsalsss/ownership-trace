@@ -82,7 +82,11 @@ export async function POST(req: Request) {
       )
     }
 
-    const threshold = parseThreshold(rawThreshold as string | number | null | undefined)
+    // No cast: `parseThreshold` takes `unknown` precisely because this value
+    // arrives from a JSON body nobody has checked. The cast that used to sit
+    // here claimed a type the parser then trusted, and `{"threshold": true}`
+    // came through as a 100% threshold on that promise.
+    const threshold = parseThreshold(rawThreshold)
 
     const rows = await read(Q2_SHARED_OWNERS, { companyIds, threshold })
     const sharedOwners: SharedOwner[] = await mapWithLimit(

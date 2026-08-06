@@ -49,6 +49,35 @@ describe('parseThreshold', () => {
   it('rejects a percentage rather than answering with nothing', () => {
     expect(() => parseThreshold('25')).toThrow(/between 0 and 1/)
   })
+
+  /**
+   * The compare endpoint reads `threshold` off a JSON body nobody has checked,
+   * and the call site used to assert `as string | number | null | undefined` over
+   * whatever arrived. Every value below has a numeric coercion, which is what
+   * made the cast dangerous rather than merely untidy:
+   *
+   *   `true`    → 1     accepted as a 100% threshold
+   *   `[]`      → 0     accepted, and asks for every owner in the graph
+   *   `['0.3']` → 0.3   accepted, and *worked*, which is the worst of the four
+   *   `{}`      → NaN   caught by the finiteness check, but only by luck
+   *
+   * The type guard runs before `Number()` now, so all four are a 400 on the
+   * grounds of being the wrong kind of thing rather than the wrong value.
+   */
+  it.each([
+    ['true', true],
+    ['an empty array', []],
+    ['a single-element array that would have coerced cleanly', ['0.3']],
+    ['an object', {}],
+    ['NaN', Number.NaN],
+  ])('rejects %s as a 400', (_label, raw) => {
+    expect(() => parseThreshold(raw)).toThrow(ApiError)
+    try {
+      parseThreshold(raw)
+    } catch (err) {
+      expect((err as ApiError).status).toBe(400)
+    }
+  })
 })
 
 describe('the threshold band', () => {
