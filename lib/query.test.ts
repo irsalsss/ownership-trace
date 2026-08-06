@@ -104,6 +104,22 @@ describe('describeFetchError', () => {
     })
   })
 
+  /**
+   * A 429 is neither an outage nor a malformed request, and it used to fall into
+   * the catch-all that tells the reader "the request failed for a reason the app
+   * did not expect". It has a definite cause and a definite cure, and the
+   * server's own sentence carries the wait, so that is what gets shown.
+   */
+  it('shows the wait for a 429 and offers the reader a retry', () => {
+    expect(
+      describeFetchError(new FetchError(429, 'Too many requests. Try again in about 12 seconds.')),
+    ).toEqual({
+      title: 'Too many requests',
+      message: 'Too many requests. Try again in about 12 seconds.',
+      canRetry: true,
+    })
+  })
+
   it('gives a 404 its own copy rather than reporting the database as down', () => {
     const described = describeFetchError(new FetchError(404, 'no such company'))
     expect(described.title).toBe('Something went wrong')
@@ -122,6 +138,18 @@ describe('the retry policy (R9)', () => {
 
   it.each([400, 404, 500])('never retries a %i', status => {
     expect(retry(1, new FetchError(status, 'nope'))).toBe(false)
+  })
+
+  /**
+   * Its own test rather than another row in the table above, because this one is
+   * a rule and not a default. Retrying a rate limit automatically spends three
+   * more of the budget that was just exhausted and pushes the reset further out
+   * — the client would be generating exactly the traffic `lib/rateLimit.ts`
+   * exists to stop. The reader still gets a button (`describeFetchError`); the
+   * query client does not get a timer.
+   */
+  it('never retries a 429 — a client that retries its own rate limit makes it worse', () => {
+    expect(retry(1, new FetchError(429, 'Too many requests.'))).toBe(false)
   })
 
   /**

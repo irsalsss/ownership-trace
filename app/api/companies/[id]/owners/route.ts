@@ -2,6 +2,7 @@ import { errorResponse } from '@/lib/errors'
 import { toBeneficialOwner } from '@/lib/mappers'
 import { read } from '@/lib/neo4j'
 import { Q1_BENEFICIAL_OWNERS } from '@/lib/queries'
+import { enforceReadLimit } from '@/lib/rateLimit'
 import { parseThreshold } from '@/lib/request'
 
 /**
@@ -18,6 +19,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    enforceReadLimit(req)
     const { id } = await params
     const threshold = parseThreshold(new URL(req.url).searchParams.get('threshold'))
 

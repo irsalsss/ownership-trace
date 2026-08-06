@@ -6,6 +6,7 @@
 export type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
+  | 'RATE_LIMITED'
   | 'DB_UNAVAILABLE'
   | 'INTERNAL'
 
@@ -17,6 +18,7 @@ export interface ApiErrorBody {
 const STATUS: Record<ApiErrorCode, number> = {
   BAD_REQUEST: 400,
   NOT_FOUND: 404,
+  RATE_LIMITED: 429,
   DB_UNAVAILABLE: 503,
   INTERNAL: 500,
 }

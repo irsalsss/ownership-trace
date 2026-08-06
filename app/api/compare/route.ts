@@ -2,6 +2,7 @@ import { ApiError, errorResponse } from '@/lib/errors'
 import { toMeetingPoint, toSharedOwner } from '@/lib/mappers'
 import { read } from '@/lib/neo4j'
 import { Q2_SHARED_OWNERS, Q3_MEETING_POINT } from '@/lib/queries'
+import { enforceCompareLimit } from '@/lib/rateLimit'
 import { parseThreshold } from '@/lib/request'
 import type { ComparisonResult, SharedOwner } from '@/lib/types'
 
@@ -60,6 +61,7 @@ async function mapWithLimit<T, R>(
  */
 export async function POST(req: Request) {
   try {
+    enforceCompareLimit(req)
     const body: unknown = await req.json().catch(() => null)
     if (typeof body !== 'object' || body === null) {
       throw new ApiError('BAD_REQUEST', 'Expected a JSON body')

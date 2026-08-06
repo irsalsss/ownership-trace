@@ -2,6 +2,7 @@ import { errorResponse } from '@/lib/errors'
 import { toCompanySummary } from '@/lib/mappers'
 import { read } from '@/lib/neo4j'
 import { Q7_SEARCH_COMPANIES } from '@/lib/queries'
+import { enforceReadLimit } from '@/lib/rateLimit'
 
 /**
  * GET /api/companies?q=<fragment> → Q7 company search.
@@ -15,6 +16,7 @@ import { Q7_SEARCH_COMPANIES } from '@/lib/queries'
  */
 export async function GET(req: Request) {
   try {
+    enforceReadLimit(req)
     const q = new URL(req.url).searchParams.get('q')?.trim() ?? ''
     if (q.length < 2) return Response.json([])
 

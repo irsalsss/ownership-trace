@@ -10,6 +10,7 @@ describe('ApiError', () => {
   it('maps each code to the status the contract states', () => {
     expect(new ApiError('BAD_REQUEST', 'x').status).toBe(400)
     expect(new ApiError('NOT_FOUND', 'x').status).toBe(404)
+    expect(new ApiError('RATE_LIMITED', 'x').status).toBe(429)
     expect(new ApiError('DB_UNAVAILABLE', 'x').status).toBe(503)
     expect(new ApiError('INTERNAL', 'x').status).toBe(500)
   })
@@ -71,6 +72,17 @@ describe('toApiError', () => {
     // And a plain Error that merely reads like the old one is not promoted.
     const impostor = new Error('Missing CognoDB credentials. Copy .env.example.')
     expect(toApiError(impostor).code).toBe('INTERNAL')
+  })
+
+  /**
+   * A budget the caller has spent, not an outage. `lib/rateLimit.ts` throws this
+   * and it has to keep its own status all the way to the client, because
+   * `lib/query.ts` switches on the number to decide what the reader is told.
+   */
+  it('passes a rate-limit rejection through as a 429', () => {
+    const mapped = toApiError(new ApiError('RATE_LIMITED', 'Too many requests.'))
+    expect(mapped.status).toBe(429)
+    expect(mapped.code).toBe('RATE_LIMITED')
   })
 
   it('falls back to INTERNAL without leaking the original message', () => {

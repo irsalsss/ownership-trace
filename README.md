@@ -238,6 +238,15 @@ variable-length pattern is bounded, every query carries a `LIMIT`, the driver
 pool is capped at 10, the seed writes in batches of 500, and a 503 is treated as
 normal operation with a 2 s / 4 s / 8 s retry rather than as an outage.
 
+It is also why the endpoints carry a per-IP request budget (`lib/rateLimit.ts`):
+120 reads a minute, and a tenth of that for `POST /api/compare`, because one
+compare request is Q2 plus up to ten Q3 traversals and a loop of them would hold
+the whole connection pool. Callers over budget get a 429 the client does **not**
+retry on a timer — retrying your own rate limit is what turns one paused window
+into a loop. The counters live in process memory, so on Vercel they are
+per-instance and best-effort by construction; the module says so rather than
+implying more protection than it offers.
+
 ---
 
 ## Setup

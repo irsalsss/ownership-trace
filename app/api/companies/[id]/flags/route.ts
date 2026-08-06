@@ -10,6 +10,7 @@ import {
   Q5_CIRCULAR_OWNERSHIP,
   Q6_DORMANT_SHAREHOLDER,
 } from '@/lib/queries'
+import { enforceReadLimit } from '@/lib/rateLimit'
 import { parseThreshold } from '@/lib/request'
 
 /**
@@ -30,6 +31,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    enforceReadLimit(req)
     const { id } = await params
     const threshold = parseThreshold(new URL(req.url).searchParams.get('threshold'))
 

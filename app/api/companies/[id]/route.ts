@@ -2,6 +2,7 @@ import { ApiError, errorResponse } from '@/lib/errors'
 import { toCompany } from '@/lib/mappers'
 import { read } from '@/lib/neo4j'
 import { Q8_COMPANY_DETAIL } from '@/lib/queries'
+import { enforceReadLimit } from '@/lib/rateLimit'
 
 /**
  * GET /api/companies/:id → Q8 company detail.
@@ -13,10 +14,11 @@ import { Q8_COMPANY_DETAIL } from '@/lib/queries'
  * an empty flag list is a result, not a missing record.
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    enforceReadLimit(req)
     const { id } = await params
 
     const [row] = await read(Q8_COMPANY_DETAIL, { companyId: id })

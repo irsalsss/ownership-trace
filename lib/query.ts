@@ -75,6 +75,26 @@ export function describeFetchError(error: unknown): {
     }
   }
 
+  /**
+   * The endpoint's own budget (lib/rateLimit.ts), not an outage and not a bad
+   * request. It clears on its own, so a retry is offered — but by the reader
+   * pressing the button, never by the query client on a timer. See `retry`
+   * below for why that distinction is load-bearing.
+   *
+   * The server's sentence is shown because it names how long the wait is, which
+   * is the one useful thing anybody can say here.
+   */
+  if (status === 429) {
+    return {
+      title: 'Too many requests',
+      message:
+        error instanceof FetchError
+          ? error.message
+          : 'This browser has asked for more than the endpoint allows. Wait a moment and try again.',
+      canRetry: true,
+    }
+  }
+
   if (status === 400) {
     return {
       title: 'That request could not be answered',
@@ -103,6 +123,13 @@ const RETRY_DELAYS_MS = [2_000, 4_000, 8_000]
  * and any non-`FetchError` thrown before a status exists — gives up at once, so
  * a mistyped company id reaches `NotFoundState` immediately instead of after
  * fourteen seconds of retries.
+ *
+ * **429 is deliberately not on this list.** A client that automatically retries
+ * its own rate limit spends three more of the budget it just exhausted, which
+ * pushes the reset further out and turns a one-window pause into a self-inflicted
+ * loop — the exact traffic pattern `lib/rateLimit.ts` exists to stop. The reader
+ * gets a retry button for it (`describeFetchError`), because a person pressing a
+ * button once is a request and a timer firing three times is the problem.
  */
 function retry(failureCount: number, error: Error): boolean {
   return (
