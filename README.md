@@ -311,15 +311,117 @@ The query tests reach the database through `.env.local`, which
 `vitest.config.mts` loads with Vite's `loadEnv`. Without that they would skip and
 the suite would report green having proved nothing.
 
-## Structure
+## Folder structure
 
-| Path | Holds |
-|---|---|
-| `app/` | routes, pages and API route handlers |
-| `components/` | UI, including `ui/` (shadcn primitives) and `states/` |
-| `lib/` | driver, queries, types, mappers, formatting, errors |
-| `scripts/` | seed entry point and its data modules |
-| `docs/`, `specs/` | the governing documents and design artifacts |
+There is no `src/`. The import alias is `@/*` → repo root.
+
+```
+ownership-trace/
+├── app/                                 routes, pages, API route handlers
+│   ├── layout.tsx                       fonts, <html>, the QueryClientProvider
+│   ├── page.tsx                         landing — search + the four bidder chips
+│   ├── globals.css                      Tailwind import + @theme tokens
+│   ├── error.tsx                        route error boundary
+│   ├── global-error.tsx                 root error boundary
+│   ├── not-found.tsx                    404
+│   ├── company/[id]/
+│   │   ├── page.tsx                     company detail — owners, paths, flags, diagram
+│   │   └── loading.tsx                  route-level skeleton
+│   ├── compare/page.tsx                 compare up to four bidders
+│   └── api/
+│       ├── companies/route.ts                GET  ?q=            → Q7
+│       ├── companies/[id]/route.ts           GET                 → Q8
+│       ├── companies/[id]/owners/route.ts    GET  ?threshold=    → Q1
+│       ├── companies/[id]/flags/route.ts     GET  ?threshold=    → Q4+Q5+Q6
+│       └── compare/route.ts                  POST                → Q2+Q3
+│
+├── api/                                 one query hook per route handler above
+│   ├── useFetchCompanies.ts             GET  /api/companies?q=
+│   ├── useFetchCompany.ts               GET  /api/companies/[id]
+│   ├── useFetchOwners.ts                GET  …/owners?threshold=
+│   ├── useFetchFlags.ts                 GET  …/flags?threshold=
+│   └── useFetchComparison.ts            POST /api/compare
+│
+├── components/                          one folder per component
+│   ├── SearchInput/                     index.tsx + index.test.tsx
+│   ├── ExampleChips/
+│   ├── CompanyFacts/
+│   ├── CompanyPicker/
+│   ├── OwnerList/
+│   ├── PathBreakdown/
+│   ├── ThresholdSlider/
+│   ├── FlagPanel/
+│   ├── OwnershipDiagram/                supplementary React Flow view (US6)
+│   ├── QueryProvider/                   the client boundary the root layout mounts
+│   ├── states/                          Loading / Empty / NotFound / DatabaseError / FetchError
+│   └── ui/                              shadcn primitives, lowercase names
+│
+├── hooks/                               shared client hooks, one per file
+│   └── useDebounce.ts
+│
+├── lib/                                 everything that runs without a renderer
+│   ├── neo4j.ts                         driver singleton + read()
+│   ├── queries.ts                       EVERY Cypher string, Q1–Q8
+│   ├── limits.ts                        each query's LIMIT, for the FR-009 disclosures
+│   ├── types.ts                         domain types, hand-written
+│   ├── mappers.ts                       driver record → domain type, the only place
+│   ├── query.ts                         fetcher, FetchError, the 503-only retry policy
+│   ├── errors.ts                        driver error → HTTP status
+│   ├── request.ts                       param parsing shared by the route handlers
+│   ├── rateLimit.ts                     per-IP request budget, in-process
+│   ├── threshold.ts                     the 5–50% band and the 25% default
+│   ├── format.ts                        percent formatting, one place
+│   ├── flags.ts                         the flag panel's caps, keys, disclosure sentence
+│   ├── graph.ts                         owner result → diagram nodes and edges
+│   ├── graphLayout.ts                   deterministic dagre layering
+│   ├── bidders.ts                       the four bidder ids
+│   ├── icons.ts                         the twelve-icon lucide vocabulary
+│   └── utils.ts                         cn()
+│
+├── scripts/
+│   ├── seed.ts                          entry point, --reset flag
+│   └── seed/
+│       ├── core.ts                      ~60 hand-authored scenario nodes
+│       ├── background.ts                ~3,000 generated filler companies
+│       └── constraints.ts               constraint + index DDL
+│
+├── test/renderWithQuery.tsx             renders inside a QueryClientProvider
+├── docs/                                the governing brief, drafts, screenshots
+└── specs/001-beneficial-ownership-explorer/
+                                         spec, plan, research, data model, contracts, tasks
+```
+
+Five rules this layout encodes. Each one is load-bearing.
+
+**All Cypher lives in `lib/queries.ts`.** Not in a route handler, not in a
+component, not in the seed's query paths. Its `LIMIT`s are mirrored in
+`lib/limits.ts` so that a client component disclosing a truncated result can
+read one number without pulling every Cypher string into the browser bundle.
+
+**Route handlers stay thin.** Read params → `read()` → map → return, wrapped in
+`errorResponse`. Past roughly twenty lines, logic has leaked out of `lib/`.
+
+**`lib/mappers.ts` is the only module that touches a driver record.** Types
+cross the `lib/` boundary; records do not.
+
+**`api/` mirrors `app/api/`, one hook per handler.** No component calls
+`useQuery` and no component spells out a URL, so changing an endpoint's shape
+means opening exactly two files.
+
+**`hooks/` is for React, `lib/` is for logic.** A module belongs in `hooks/`
+only if it calls a React hook and is therefore unusable outside a component.
+Everything else stays in `lib/`, which is the half of the repo a Vitest run
+reaches without a renderer.
+
+Two more conventions are visible in the tree above.
+
+**A component is a folder** holding `index.tsx` and `index.test.tsx`. That is
+why `@/components/OwnerList` addresses it by name, never by a path containing
+`index`.
+
+**There are no barrel files.** An `index.ts` that exists only to re-export makes
+"where does this come from" a two-hop question, in a codebase whose whole pitch
+is that you can walk it line by line.
 
 `CLAUDE.md` carries the full engineering contract: conventions, locked
 decisions, the dependency allow/deny list, and what is still a stub. Read it
