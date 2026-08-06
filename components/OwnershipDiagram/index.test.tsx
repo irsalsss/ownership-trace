@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
   OwnershipDiagram,
@@ -126,7 +127,79 @@ describe('OwnershipDiagram', () => {
   })
 
   /**
-   * The React error #185 regression. `fitViewOptions` is in React Flow's
+   * Selection, which this component owns outright — React Flow's own selection
+   * is switched off, so a node is a real `<button>` and the click is the whole
+   * protocol.
+   */
+  describe('selection', () => {
+    /*
+      `getByLabelText` and not `getByRole(…, { name })`, and the reason is jsdom
+      rather than the markup. React Flow's `NodeWrapper` renders `visibility:
+      hasDimensions ? 'visible' : 'hidden'` (bundle ~line 2346) and jsdom
+      measures every element as 0×0, so every node here is `visibility: hidden`
+      — and the accessible-name algorithm returns an empty string for a hidden
+      element, which makes a `name` match impossible in this environment. The
+      label is still the accessible name a browser announces; this query reads it
+      from the attribute rather than through the name computation.
+    */
+    const node = (label: string) => screen.getByLabelText(label)
+
+    it('reports the entity a reader picked', async () => {
+      const onSelect = vi.fn()
+      render(<OwnershipDiagram {...props({ onSelect })} />)
+
+      await userEvent.click(node('Nadia Or, Person'))
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith('p-nadia')
+    })
+
+    it('closes the selection when the same entity is picked again', async () => {
+      const onSelect = vi.fn()
+      render(<OwnershipDiagram {...props({ selectedId: 'p-nadia', onSelect })} />)
+
+      await userEvent.click(node('Nadia Or, Person'))
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(null)
+    })
+
+    it('says which entity is picked, so a screen reader hears it too', () => {
+      render(<OwnershipDiagram {...props({ selectedId: 'p-nadia' })} />)
+
+      expect(node('Nadia Or, Person')).toHaveAttribute('aria-pressed', 'true')
+      expect(node('Meridian Holdings, Company')).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    /**
+     * The second React error #185 regression, and the one the `fitViewOptions`
+     * hoist could not fix.
+     *
+     * React Flow keeps its own copy of the selection in `nodeLookup`. When this
+     * component also passed `selected` on the node objects and read the result
+     * back through `onSelectionChange`, the two copies had no way to reconcile —
+     * `onNodesChange` drops the library's changes — so each one reported the
+     * other's state, `selectedId` alternated between an id and `null`, and
+     * `StoreUpdater.useEffect → setNodes` blew React's nested-update limit.
+     *
+     * The invariant that fixes it: **a selection arriving as a prop must never
+     * come back out.** Nothing but a click may call `onSelect`.
+     */
+    it('never reports a selection it was merely handed', () => {
+      const onSelect = vi.fn()
+      const stable = model()
+      const { rerender } = render(
+        <OwnershipDiagram model={stable} selectedId={null} onSelect={onSelect} />,
+      )
+
+      rerender(<OwnershipDiagram model={stable} selectedId="p-nadia" onSelect={onSelect} />)
+      rerender(<OwnershipDiagram model={stable} selectedId="c-meridian" onSelect={onSelect} />)
+      rerender(<OwnershipDiagram model={stable} selectedId={null} onSelect={onSelect} />)
+
+      expect(onSelect).not.toHaveBeenCalled()
+    })
+  })
+
+  /**
+   * The first React error #185 regression. `fitViewOptions` is in React Flow's
    * `StoreUpdater` tracked-prop list and is compared by identity, so a fresh
    * object literal per render wrote to the store every render and re-armed
    * `setNodes` through `requestAnimationFrame` — an unbounded update cycle that

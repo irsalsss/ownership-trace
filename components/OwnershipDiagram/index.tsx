@@ -98,6 +98,40 @@ export function OwnershipDiagram({
     return keep
   }, [selectedId, model.edges])
 
+  /*
+    **`selected` has exactly one writer, and it is this component.**
+
+    Do not put `selected` on the node object itself — `data.selected` below is
+    ours and only drives the styling — do not set `selectable`, and do not turn
+    `elementsSelectable` back on. React Flow keeps its own copy of the selection
+    inside `nodeLookup`, and there are two ways it gets written:
+
+      1. `setNodes` → `adoptUserNodes`, which rebuilds every entry from the
+         controlled `nodes` prop — so from `selectedId`.
+      2. the library's own click handling — `addSelectedNodes` /
+         `unselectNodesAndEdges` — which mutates `nodeLookup` in place and then
+         hands its changes to `onNodesChange`.
+
+    `onNodesChange` here writes nothing back (it cannot: `selected` is derived
+    from a prop), so writer 2's version of the truth never reaches writer 1. And
+    `onSelectionChange` reports whatever is in `nodeLookup`, i.e. whichever
+    writer went last. Feed that back into `setSelectedOwnerId` and the two copies
+    chase each other: every report produces a new `nodes` prop, every new prop
+    re-runs `StoreUpdater`'s effect, that calls `setNodes`, which fires
+    `onSelectionChange` again with the other value. Measured on the company page
+    before this change: `selectedId` alternating `c-meridian` → `null` →
+    `c-meridian` until React threw #185 — "Maximum update depth exceeded" —
+    from `StoreUpdater.useEffect → setNodes`.
+
+    Hoisting `FIT_VIEW_OPTIONS` fixed a *different* #185, one caused by an
+    unstable prop identity. It could never have fixed this one, which is a state
+    ping-pong and survives any amount of memoisation.
+
+    So React Flow is no longer allowed to hold a selection at all. It draws; the
+    page decides. `EntityNode` renders a real `<button>` and reports the click,
+    which also gives the keyboard a genuine control rather than the library's
+    node focus — see the note there.
+  */
   const nodes: Node[] = useMemo(
     () =>
       positioned.map(node => ({
@@ -109,38 +143,13 @@ export function OwnershipDiagram({
           dimmed: emphasised ? !emphasised.has(node.id) : false,
           selected: node.id === selectedId,
           isNew: highlightIds?.has(node.id) ?? false,
+          // Clicking the selected entity again closes it. This is the whole
+          // selection protocol; there is no other path into `onSelect`.
+          onToggle: () => onSelect(node.id === selectedId ? null : node.id),
         },
-        // React Flow's own selection is driven from here rather than left to its
-        // internal store, so the library and the page can never disagree about
-        // who is selected — see the keyboard note on `onSelectionChange` below.
-        selected: node.id === selectedId,
         draggable: false,
-        selectable: true,
       })),
-    [positioned, emphasised, selectedId, highlightIds]
-  )
-
-  /*
-    These three are `useCallback` rather than inline for a reason that is not
-    style. React Flow's `SelectionListener` holds `onSelectionChange` in an
-    effect's dependency array, so an inline function re-runs that effect on
-    every render and fires the handler when no selection changed — which can
-    clear a selection the written list owns. Stable identities keep it firing
-    only when the selection actually moved.
-  */
-  const handleSelectionChange = useCallback(
-    ({ nodes: selection }: { nodes: Node[] }) => {
-      const next = selection[0]?.id ?? null
-      if (next !== selectedId) onSelect(next)
-    },
-    [selectedId, onSelect]
-  )
-
-  const handleNodeClick = useCallback(
-    (_: unknown, node: Node) => {
-      if (node.id === selectedId) onSelect(null)
-    },
-    [selectedId, onSelect]
+    [positioned, emphasised, selectedId, highlightIds, onSelect]
   )
 
   const handlePaneClick = useCallback(() => onSelect(null), [onSelect])
@@ -162,21 +171,18 @@ export function OwnershipDiagram({
         }
 
     With `hasDefaultNodes` false and no `onNodesChange`, every change the library
-    produces — selection included — is computed and then dropped on the floor.
-    Selection still reached the page only because `getSelectionChanges` (~line
-    775) is called with `mutateItem = true` and writes `item.selected` straight
-    into `nodeLookup`, and an unrelated `setState({ nodesSelectionActive: … })`
-    then happened to notify zustand so `onSelectionChange` re-read it. That is an
-    ordering detail inside somebody else's store, not a contract, and a patch
-    release is allowed to reorder it.
+    produces is computed and then dropped on the floor. Subscribing explicitly
+    makes that visible rather than implicit, and it is the reason nothing here
+    may hold selection state: a change that is dropped is a writer whose version
+    of the truth never reconciles, which is exactly the divergence described on
+    `nodes` above.
 
-    So the change stream is subscribed to explicitly. It writes nothing back:
-    `selected` is derived from the `selectedId` prop, and applying a change here
-    would fight the controlled model and re-introduce the render loop that error
-    #185 came from. It is `useCallback` because `onNodesChange` is in
+    It writes nothing back, and it must not start to. Applying a change would
+    fight the controlled model. It is `useCallback` because `onNodesChange` is in
     `reactFlowFieldsToTrack` (~line 206) — an unstable identity re-runs the
-    `StoreUpdater` effect on every render, which is the same defect by a
-    different prop.
+    `StoreUpdater` effect on every render, which is a *third* route to #185,
+    distinct from both the `fitViewOptions` identity bug and the selection
+    ping-pong.
   */
   const handleNodesChange = useCallback((_changes: NodeChange[]) => {}, [])
 
@@ -237,24 +243,6 @@ export function OwnershipDiagram({
           onNodesChange={handleNodesChange}
           edges={edges}
           nodeTypes={NODE_TYPES}
-          /*
-            Selection is read from `onSelectionChange`, not from `onNodeClick`
-            alone. React Flow's node key handler calls its *internal*
-            `handleNodeClick` and never the click callback, so with `onNodeClick`
-            as the only path a keyboard user could focus a node, press Enter, and
-            move nothing but React Flow's private state — the picture and the
-            page then disagreed about who was selected. `onSelectionChange` fires
-            for the pointer and the keyboard alike, and Escape arrives through it
-            as an empty selection.
-          */
-          onSelectionChange={handleSelectionChange}
-          /*
-            Clicking the already-selected node is the one case the selection
-            change cannot carry: React Flow treats a click on a selected node as
-            a no-op, so nothing changes and nothing fires. This is what makes a
-            second click close it again.
-          */
-          onNodeClick={handleNodeClick}
           onPaneClick={handlePaneClick}
           fitView
           fitViewOptions={FIT_VIEW_OPTIONS}
@@ -268,7 +256,16 @@ export function OwnershipDiagram({
           minZoom={0.2}
           nodesDraggable={false}
           nodesConnectable={false}
-          elementsSelectable
+          /*
+            Both off on purpose, and load-bearing — see the note on `nodes`.
+            `elementsSelectable={false}` is what stops React Flow writing to its
+            own selection state, which is what makes this component the only
+            writer. `nodesFocusable={false}` stops the node wrapper taking a tab
+            stop that leads nowhere now that the library's Enter handling is
+            disconnected; the `<button>` inside each node is the tab stop.
+          */
+          elementsSelectable={false}
+          nodesFocusable={false}
           panOnDrag={false}
           panOnScroll={false}
           zoomOnScroll={false}
@@ -367,17 +364,49 @@ interface EntityData extends Record<string, unknown> {
   dimmed: boolean
   selected: boolean
   isNew: boolean
+  onToggle: () => void
 }
 
+/*
+  A real `<button>`, not a div React Flow happens to make clickable.
+
+  The library's selection is switched off (see the note on `nodes`), so this is
+  the only thing that reports a click — and because it is a button it answers
+  Enter and Space and carries its own accessible name and pressed state without
+  depending on React Flow's node focus, which was the previous keyboard path and
+  only ever moved the library's private state.
+*/
 function EntityNode({ data }: NodeProps) {
   const entity = data as EntityData
   const Icon = entity.kind === 'Person' ? User : Building2
 
   return (
-    <div
-      style={{ width: NODE_WIDTH, minHeight: NODE_HEIGHT }}
+    <button
+      type="button"
+      onClick={entity.onToggle}
+      /*
+        Named explicitly rather than from its own content. The visible label is
+        truncated with `truncate`, and a long company name would otherwise be
+        announced as whatever happens to fit the box. The kind comes after the
+        name for the same reason the icon is `aria-hidden` below: "Person" ahead
+        of the person reads as a stray word.
+      */
+      aria-label={`${entity.name}, ${entity.kind}`}
+      aria-pressed={entity.selected}
+      /*
+        `pointerEvents` is required, not decoration, and it is inline because
+        what it answers is inline. React Flow's `NodeWrapper` writes
+        `pointerEvents: 'none'` on the node unless the node is selectable or
+        draggable or the flow was given a mouse handler (`hasPointerEvents`,
+        bundle ~line 2345) — and this diagram is deliberately none of those. A
+        child may re-enable pointer events under a `none` parent, so the button
+        takes its own clicks back without the library needing a handler it would
+        route through the selection state this component owns.
+      */
+      style={{ width: NODE_WIDTH, minHeight: NODE_HEIGHT, pointerEvents: 'auto' }}
       className={[
         'rounded-md border px-3 py-2 text-left motion-safe:transition-opacity',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         entity.isSubject
           ? 'border-primary bg-accent'
           : entity.isMeetingPoint
@@ -388,36 +417,41 @@ function EntityNode({ data }: NodeProps) {
       ].join(' ')}
     >
       <Handle type="target" position={Position.Top} className="!opacity-0" />
-      <div className="flex items-start gap-2">
+      {/*
+        `<span>` and not `<div>`/`<p>`: a button may only contain phrasing
+        content, and the layout is unchanged because each one is display-flex or
+        display-block through its class.
+      */}
+      <span className="flex items-start gap-2">
         {/*
           The glyph is decorative. Labelling it made a screen reader announce
           "Person" and only then the person's name, which is the kind arriving
           before the thing it describes and reads as a stray word.
         */}
         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div className="min-w-0">
+        <span className="min-w-0">
           {/*
-            The kind is still announced, just after the name and as text rather
-            than as a property of an image. The `<details>` fallback below names
-            entities without ever saying which are people, so dropping it here
-            would drop it from the page.
+            No `sr-only` copy of the kind here any more — the `aria-label` above
+            carries it, and a second copy would be announced twice or not at
+            all depending on the reader. The `<details>` fallback below names
+            entities without ever saying which are people, so the label is the
+            only place a screen reader learns it.
           */}
-          <p className="truncate text-xs font-medium leading-tight">
+          <span className="block truncate text-xs font-medium leading-tight">
             {entity.name}
-            <span className="sr-only">, {entity.kind}</span>
-          </p>
+          </span>
           {entity.effective !== undefined ? (
-            <p className="font-mono text-xs tabular-nums text-muted-foreground">
+            <span className="block font-mono text-xs tabular-nums text-muted-foreground">
               {percent(entity.effective)}
               {entity.isNew ? ' · new' : ''}
-            </p>
+            </span>
           ) : entity.isMeetingPoint ? (
-            <p className="text-xs text-muted-foreground">where the chains meet</p>
+            <span className="block text-xs text-muted-foreground">where the chains meet</span>
           ) : null}
-        </div>
-      </div>
+        </span>
+      </span>
       <Handle type="source" position={Position.Bottom} className="!opacity-0" />
-    </div>
+    </button>
   )
 }
 

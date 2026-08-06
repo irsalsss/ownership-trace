@@ -506,14 +506,37 @@ blocked, it just needs a pass against the live site) and the screen recording
 (T079). The README's six screenshots are in `docs/screenshots/`, captured from a
 local run against live CognoDB.
 
-**The diagram is controlled React Flow — never pass it an object literal.**
-`components/OwnershipDiagram/index.tsx` hoists `FIT_VIEW_OPTIONS` and `PRO_OPTIONS` to
-module constants and wraps its three handlers in `useCallback`. That is not
-tidiness: React Flow's `StoreUpdater` uses the tracked prop *values* as its
-effect dependency array, so a per-render `fitViewOptions` object wrote to the
-store on every render and drove an unbounded `setNodes` cycle. The first hosted
-build died on React error #185. The comment above those constants carries the
-detail.
+**The diagram is controlled React Flow, and it produced React error #185 twice
+for two unrelated reasons.** Both fixes are in
+`components/OwnershipDiagram/index.tsx` and both are load-bearing.
+
+1. *Never pass it an object literal.* `FIT_VIEW_OPTIONS`, `PRO_OPTIONS` and
+   `NODE_TYPES` are module constants and every handler is `useCallback`. React
+   Flow's `StoreUpdater` uses the tracked prop *values* as its effect dependency
+   array, so a per-render `fitViewOptions` object wrote to the store on every
+   render and drove an unbounded `setNodes` cycle. The first hosted build died
+   on this.
+
+2. *Never let React Flow hold the selection.* `elementsSelectable={false}` and
+   `nodesFocusable={false}`; the node object carries no `selected`; there is no
+   `onSelectionChange` and no `onNodeClick`. Selection is one-way — `selectedId`
+   in, click out — because a node is a real `<button>` (`EntityNode`) that calls
+   `data.onToggle`. Before that, the library kept its own copy of the selection
+   in `nodeLookup` while `onNodesChange` discarded its changes, so the two copies
+   could never reconcile and `onSelectionChange` reported whichever wrote last:
+   `selectedId` alternated between an id and `null` until React threw. Clicking
+   around the diagram reproduced it in a few clicks. Memoisation cannot fix this
+   one — it is a state ping-pong, not an identity bug.
+
+The invariant to hold on to: **a selection arriving as a prop must never come
+back out.** `components/OwnershipDiagram/index.test.tsx` asserts it. The comments
+in the component carry the bundle line numbers.
+
+Two consequences of (2) worth knowing before editing the node: React Flow sets
+`pointerEvents: 'none'` on a node that is neither selectable, draggable, nor
+given a mouse handler, so the button re-enables it inline; and the node's
+accessible name is an explicit `aria-label`, because the visible name is
+`truncate`d and would otherwise be announced clipped.
 
 **Read the README's Compatibility section before touching `lib/queries.ts`.**
 CognoDB is Neo4j-compatible but is not Neo4j, and four differences changed the
