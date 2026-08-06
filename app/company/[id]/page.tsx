@@ -6,7 +6,7 @@ import { useFetchFlags } from '@/api/useFetchFlags'
 import { useFetchOwners } from '@/api/useFetchOwners'
 import { CompanyFacts } from '@/components/CompanyFacts'
 import { FlagPanel } from '@/components/FlagPanel'
-import { OwnerList, type OwnerView } from '@/components/OwnerList'
+import { OwnerList } from '@/components/OwnerList'
 import { OwnershipDiagram, SelectedOwnerChains } from '@/components/OwnershipDiagram'
 import { toDiagramModel } from '@/lib/graph'
 import { ThresholdSlider } from '@/components/ThresholdSlider'
@@ -60,10 +60,18 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
   */
   const fetchedThreshold = useDeferredValue(threshold)
 
-  // Both forms of the owners panel read these two. Selection is shared, so
-  // marking a person in one marks the same person in the other (FR-046), and the
-  // toggle is pure UI state that never reaches the query cache (FR-040).
-  const [ownerView, setOwnerView] = useState<OwnerView>('written')
+  /*
+    The written list and the diagram read these two. Selection is shared, so
+    marking a person in one marks the same person in the other (FR-046), and the
+    disclosure is pure UI state that never reaches the query cache (FR-040).
+
+    It is a boolean and not a `'written' | 'diagram'` pair on purpose: the
+    written list never goes away — it is the complete record (SC-018) and the
+    diagram is appended beneath it. A two-valued "view" implied an exclusivity
+    the page has never had, and the button that set it said as much out loud
+    through `aria-pressed`. See the `OwnerList` docblock.
+  */
+  const [isDiagramShown, setIsDiagramShown] = useState(false)
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null)
 
   const detail = useFetchCompany(id)
@@ -166,16 +174,18 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
               newlyVisibleIds={newlyVisibleIds}
               selectedId={selectedOwnerId}
               onSelect={setSelectedOwnerId}
-              view={ownerView}
-              onViewChange={setOwnerView}
+              isDiagramShown={isDiagramShown}
+              onToggleDiagram={setIsDiagramShown}
             />
 
             {/*
-              The diagram is a second form of the panel above it, built from the
-              same fetched result — switching to it issues no request and preserves
-              the active threshold (SC-016). It is never the default (FR-038).
+              The diagram is supplementary to the panel above it and built from
+              the same fetched result — revealing it issues no request and
+              preserves the active threshold (SC-016). It starts hidden
+              (FR-038), and the written list stays on screen when it is shown,
+              because that list is the complete record (SC-018).
             */}
-            {ownerView === 'diagram' && diagramModel ? (
+            {isDiagramShown && diagramModel ? (
               <div className="space-y-4">
                 <OwnershipDiagram
                   model={diagramModel}

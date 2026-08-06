@@ -99,6 +99,42 @@ describe('OwnerList', () => {
     })
 
     /**
+     * `aria-expanded` on its own tells a screen reader that *something* opened
+     * without saying what, so the trigger names the panel it discloses. The two
+     * ids are distinct on purpose: `owner-<id>` is the row and is the FR-023
+     * anchor, `owner-<id>-chains` is the panel.
+     */
+    it('names the panel it discloses, separately from the FR-023 row anchor', () => {
+      render(<OwnerList {...props({ selectedId: 'p-nadia' })} />)
+
+      const panel = screen.getByRole('group', {
+        name: 'Ownership chains for Nadia Or',
+      })
+
+      expect(panel).toHaveAttribute('id', 'owner-p-nadia-chains')
+      expect(screen.getByRole('button', { name: /Nadia Or/ })).toHaveAttribute(
+        'aria-controls',
+        'owner-p-nadia-chains',
+      )
+      expect(within(panel).getByText(/0\.80 × 0\.30 =/)).toBeInTheDocument()
+
+      // …and the row anchor the flag panel links to is untouched by it.
+      expect(screen.getByRole('listitem')).toHaveAttribute('id', 'owner-p-nadia')
+    })
+
+    /**
+     * The chains are unmounted when the row is collapsed, so pointing
+     * `aria-controls` at them then would reference an id that is not in the
+     * document — an ARIA violation, and one a validator flags.
+     */
+    it('claims to control nothing while the row is collapsed', () => {
+      render(<OwnerList {...props()} />)
+      expect(
+        screen.getByRole('button', { name: /Nadia Or/ }),
+      ).not.toHaveAttribute('aria-controls')
+    })
+
+    /**
      * Selection lives on the page, not here — that is what makes selecting in the
      * list mark the same person in the diagram (FR-046). So the click reports
      * upward; it does not toggle local state.
@@ -165,40 +201,70 @@ describe('OwnerList', () => {
     })
   })
 
-  describe('the written / diagram toggle', () => {
-    it('is absent unless the page passes a view and a handler', () => {
+  /**
+   * The control is a disclosure, not a view switch, and every assertion here is
+   * about it saying so. The old pair announced `aria-pressed` on "Written" and
+   * not on "Diagram" while both were on screen at once — a state the page never
+   * had. The written list is the complete record and stays put (FR-040,
+   * SC-018), so the label was corrected rather than the behaviour.
+   */
+  describe('the diagram disclosure', () => {
+    it('is absent unless the page passes a state and a handler', () => {
       render(<OwnerList {...props()} />)
       expect(
-        screen.queryByRole('group', { name: 'How to show the owners' }),
+        screen.queryByRole('button', { name: /diagram/i }),
       ).not.toBeInTheDocument()
     })
 
-    it('marks the active form as pressed rather than by colour alone', () => {
-      render(<OwnerList {...props({ view: 'written', onViewChange: vi.fn() })} />)
-
-      const group = within(screen.getByRole('group', { name: 'How to show the owners' }))
-      expect(group.getByRole('button', { name: 'Written' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
+    it('offers to show the diagram while it is hidden', () => {
+      render(
+        <OwnerList {...props({ isDiagramShown: false, onToggleDiagram: vi.fn() })} />,
       )
-      expect(group.getByRole('button', { name: 'Diagram' })).toHaveAttribute(
-        'aria-pressed',
+      expect(screen.getByRole('button', { name: 'Show diagram' })).toHaveAttribute(
+        'aria-expanded',
         'false',
       )
     })
 
+    it('offers to hide it again once it is shown', () => {
+      render(
+        <OwnerList {...props({ isDiagramShown: true, onToggleDiagram: vi.fn() })} />,
+      )
+      expect(screen.getByRole('button', { name: 'Hide diagram' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      )
+    })
+
     /**
-     * FR-040 / SC-016: switching form issues no request and cannot change the
-     * active threshold. Both forms read the same fetched result, so the toggle is
-     * pure UI state reported upward.
+     * It never claims to be one of two mutually exclusive forms, because it is
+     * not: the list below it is rendered in both states.
      */
-    it('reports the requested form without touching the data', async () => {
-      const onViewChange = vi.fn()
-      render(<OwnerList {...props({ view: 'written', onViewChange })} />)
+    it('never claims a pressed state it cannot honour', () => {
+      render(
+        <OwnerList {...props({ isDiagramShown: false, onToggleDiagram: vi.fn() })} />,
+      )
+      expect(screen.getByRole('button', { name: 'Show diagram' })).not.toHaveAttribute(
+        'aria-pressed',
+      )
+      expect(screen.getByText('Nadia Or')).toBeInTheDocument()
+    })
 
-      await userEvent.click(screen.getByRole('button', { name: 'Diagram' }))
+    /**
+     * FR-040 / SC-016: revealing the diagram issues no request and cannot change
+     * the active threshold. Both forms read the same fetched result, so the
+     * toggle is pure UI state reported upward.
+     */
+    it('reports the requested state without touching the data', async () => {
+      const onToggleDiagram = vi.fn()
+      render(
+        <OwnerList {...props({ isDiagramShown: false, onToggleDiagram })} />,
+      )
 
-      expect(onViewChange).toHaveBeenCalledWith('diagram')
+      await userEvent.click(screen.getByRole('button', { name: 'Show diagram' }))
+
+      expect(onToggleDiagram).toHaveBeenCalledWith(true)
+      expect(screen.getByText(/owner at or above 25%/)).toBeInTheDocument()
     })
   })
 })

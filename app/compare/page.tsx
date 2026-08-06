@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useFetchComparison } from '@/api/useFetchComparison'
 import { CompanyPicker } from '@/components/CompanyPicker'
 import { OwnershipDiagram } from '@/components/OwnershipDiagram'
-import type { OwnerView } from '@/components/OwnerList'
 import { Button } from '@/components/ui/button'
 import { toCompareDiagramModel } from '@/lib/graph'
 import { ThresholdSlider } from '@/components/ThresholdSlider'
@@ -32,10 +31,18 @@ export default function ComparePage() {
   const [selected, setSelected] = useState<string[]>(BIDDERS.map(bidder => bidder.id))
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD)
 
-  // Same rule as the company page: the form and the selection are UI state, the
-  // result belongs to the query cache, and switching between the two forms
-  // issues no request.
-  const [view, setView] = useState<OwnerView>('written')
+  /*
+    Same rule as the company page: the disclosure and the selection are UI
+    state, the result belongs to the query cache, and revealing the diagram
+    issues no request.
+
+    And the same correction: this was a `'written' | 'diagram'` pair behind two
+    `aria-pressed` buttons, which announced that choosing "Diagram" deselected
+    "Written". It never did — the written `<ul>` below stays rendered either
+    way, because it is the complete record (FR-040, SC-018) and the diagram sits
+    above it as a supplement. One honest button rather than two lying ones.
+  */
+  const [isDiagramShown, setIsDiagramShown] = useState(false)
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null)
 
   // Same reason as the company page: the slider fires per 1% step, and each
@@ -97,26 +104,15 @@ export default function ComparePage() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-medium">Result</h2>
-          <div className="flex items-center gap-1" role="group" aria-label="How to show the result">
-            <Button
-              type="button"
-              size="sm"
-              variant={view === 'written' ? 'secondary' : 'ghost'}
-              aria-pressed={view === 'written'}
-              onClick={() => setView('written')}
-            >
-              Written
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={view === 'diagram' ? 'secondary' : 'ghost'}
-              aria-pressed={view === 'diagram'}
-              onClick={() => setView('diagram')}
-            >
-              Diagram
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={isDiagramShown ? 'secondary' : 'ghost'}
+            aria-expanded={isDiagramShown}
+            onClick={() => setIsDiagramShown(shown => !shown)}
+          >
+            {isDiagramShown ? 'Hide diagram' : 'Show diagram'}
+          </Button>
         </div>
 
         {!canCompare ? (
@@ -141,7 +137,7 @@ export default function ComparePage() {
               already returned is marked, and a bidder sharing nothing is drawn as
               a disconnected structure rather than dropped (US6 scenario 6).
             */}
-            {view === 'diagram' && diagramModel ? (
+            {isDiagramShown && diagramModel ? (
               <OwnershipDiagram
                 model={diagramModel}
                 selectedId={selectedOwnerId}
