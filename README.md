@@ -328,19 +328,20 @@ ownership-trace/
 │   │   ├── page.tsx                     company detail — owners, paths, flags, diagram
 │   │   └── loading.tsx                  route-level skeleton
 │   ├── compare/page.tsx                 compare up to four bidders
-│   └── api/
-│       ├── companies/route.ts                GET  ?q=            → Q7
-│       ├── companies/[id]/route.ts           GET                 → Q8
-│       ├── companies/[id]/owners/route.ts    GET  ?threshold=    → Q1
-│       ├── companies/[id]/flags/route.ts     GET  ?threshold=    → Q4+Q5+Q6
-│       └── compare/route.ts                  POST                → Q2+Q3
-│
-├── api/                                 one query hook per route handler above
-│   ├── useFetchCompanies.ts             GET  /api/companies?q=
-│   ├── useFetchCompany.ts               GET  /api/companies/[id]
-│   ├── useFetchOwners.ts                GET  …/owners?threshold=
-│   ├── useFetchFlags.ts                 GET  …/flags?threshold=
-│   └── useFetchComparison.ts            POST /api/compare
+│   └── api/                             handler + its query hook, same folder
+│       ├── companies/
+│       │   ├── route.ts                      GET  ?q=            → Q7
+│       │   ├── useFetchCompanies.ts          the hook that calls it
+│       │   └── [id]/
+│       │       ├── route.ts                  GET                 → Q8
+│       │       ├── useFetchCompany.ts
+│       │       ├── owners/route.ts           GET  ?threshold=    → Q1
+│       │       ├── owners/useFetchOwners.ts
+│       │       ├── flags/route.ts            GET  ?threshold=    → Q4+Q5+Q6
+│       │       └── flags/useFetchFlags.ts
+│       └── compare/
+│           ├── route.ts                      POST                → Q2+Q3
+│           └── useFetchComparison.ts
 │
 ├── components/                          one folder per component
 │   ├── SearchInput/                     index.tsx + index.test.tsx
@@ -404,9 +405,13 @@ read one number without pulling every Cypher string into the browser bundle.
 **`lib/mappers.ts` is the only module that touches a driver record.** Types
 cross the `lib/` boundary; records do not.
 
-**`api/` mirrors `app/api/`, one hook per handler.** No component calls
-`useQuery` and no component spells out a URL, so changing an endpoint's shape
-means opening exactly two files.
+**Each endpoint's query hook sits beside its handler, one hook per handler.**
+`app/api/companies/[id]/owners/route.ts` is answered by `useFetchOwners.ts` in
+that same folder and by nothing else. No component calls `useQuery` and no
+component spells out a URL, so changing an endpoint's shape means opening two
+files that are already next to each other. Only `route.ts` and `page.tsx` are
+routable filenames, so a `useFetch*.ts` under `app/` is a plain module and never
+becomes a URL.
 
 **`hooks/` is for React, `lib/` is for logic.** A module belongs in `hooks/`
 only if it calls a React hook and is therefore unusable outside a component.

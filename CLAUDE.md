@@ -52,7 +52,8 @@ README as a compatibility finding — do not silently bump the pin.
 all six user stories were built on it. It was replaced afterwards, deliberately,
 on the maintainer's call. The honest accounting: SWR was sufficient for the seven
 read queries this app issues, and the swap bought no capability the app was
-missing. What it bought was a per-endpoint hook layer in `api/` that reads the
+missing. What it bought was a per-endpoint hook layer, one hook beside each route
+handler, that reads the
 same way for all five endpoints, and a cache keyed structurally rather than by
 URL string. What it cost is roughly 9kb gzip and a `QueryClientProvider` at the
 root. If a reviewer asks why a locked decision moved, that is the answer — not
@@ -60,8 +61,8 @@ that SWR fell short.
 
 The retry policy did **not** change and must not: 503 only, at 2s / 4s / 8s,
 three attempts. It moved from `onErrorRetry` in `lib/swr.ts` to `retry` +
-`retryDelay` in `lib/query.ts`, applied once via `queryClientConfig` so no hook
-in `api/` restates it. R9 is the reasoning and it still holds — CognoDB's free
+`retryDelay` in `lib/query.ts`, applied once via `queryClientConfig` so no query
+hook restates it. R9 is the reasoning and it still holds — CognoDB's free
 tier pauses when idle, so a 503 is normal operation, while a 400 or 404 will
 never become a 200 by asking again.
 
@@ -173,12 +174,17 @@ app/
   globals.css                 Tailwind import + @theme tokens
   company/[id]/page.tsx       company detail
   compare/page.tsx            compare bidders
-  api/
-    companies/route.ts               GET  ?q=          → Q7
-    companies/[id]/route.ts          GET               → Q8
-    companies/[id]/owners/route.ts   GET  ?threshold=  → Q1
-    companies/[id]/flags/route.ts    GET  ?threshold=  → Q4+Q5+Q6
-    compare/route.ts                 POST              → Q2+Q3
+  api/                        each handler with its query hook in the same folder
+    companies/route.ts                     GET  ?q=          → Q7
+    companies/useFetchCompanies.ts         the hook that calls it
+    companies/[id]/route.ts                GET               → Q8
+    companies/[id]/useFetchCompany.ts
+    companies/[id]/owners/route.ts         GET  ?threshold=  → Q1
+    companies/[id]/owners/useFetchOwners.ts
+    companies/[id]/flags/route.ts          GET  ?threshold=  → Q4+Q5+Q6
+    companies/[id]/flags/useFetchFlags.ts
+    compare/route.ts                       POST              → Q2+Q3
+    compare/useFetchComparison.ts
 
 components/                   one folder per component — see "Component folders"
   OwnerList/index.tsx           the component
@@ -188,13 +194,6 @@ components/                   one folder per component — see "Component folder
 
 test/                         test-only helpers, importable from either project
   renderWithQuery.tsx           render inside a QueryClientProvider
-
-api/                          one query hook per endpoint, the only useQuery callers
-  useFetchCompanies.ts        GET  /api/companies?q=          → Q7
-  useFetchCompany.ts          GET  /api/companies/[id]        → Q8
-  useFetchOwners.ts           GET  …/owners?threshold=        → Q1
-  useFetchFlags.ts            GET  …/flags?threshold=         → Q4+Q5+Q6
-  useFetchComparison.ts       POST /api/compare               → Q2+Q3
 
 hooks/                        shared client hooks, one per file
   useDebounce.ts              delays a value, for throttling requests not renders
@@ -244,16 +243,22 @@ roughly 20 lines, logic has leaked out of `lib/` and belongs back there.
 outside `lib/` should ever see a Neo4j record shape. Types cross that boundary,
 records do not.
 
-**`api/` mirrors `app/api/`, one client hook per route handler.** The two names
-are deliberately the same: `app/api/companies/[id]/owners/route.ts` is answered by
-`api/useFetchOwners.ts` and nothing else. A component never calls `useQuery` and
-never spells out a URL — if a fetch is happening, there is a hook in `api/` that
-owns it, so changing an endpoint's shape means opening exactly two files. These
-are query hooks, so they follow the `hooks/` rules below in every respect except
-location.
+**Each route handler's query hook sits beside it, one hook per handler.**
+`app/api/companies/[id]/owners/route.ts` is answered by `useFetchOwners.ts` in
+that same folder and by nothing else. A component never calls `useQuery` and
+never spells out a URL — if a fetch is happening, the hook that owns it is next
+to the handler it calls, so changing an endpoint's shape means opening two files
+in one directory. These are query hooks, so they follow the `hooks/` rules below
+in every respect except location.
 
-**Every custom hook lives in `hooks/` (or `api/`, for query hooks), one per file,
-never inside a component.**
+Living under `app/` costs nothing: Next routes only the filenames it reserves
+(`route.ts`, `page.tsx`, `layout.tsx` and friends), so `useFetchOwners.ts` is a
+plain module and never becomes a URL. Route handlers, though, **must** stay under
+`app/` — a `route.ts` outside it is not scanned and its endpoint silently does
+not exist. Verify with `npm run build`: all five routes must still be listed.
+
+**Every custom hook lives in `hooks/` (or beside its route handler, for query
+hooks), one per file, never inside a component.**
 The moment you write `function useSomething` in a `.tsx` file that also renders,
 extract it. This holds even for a hook with exactly one caller — a hook defined
 next to its only consumer is invisible to the next person who needs it, and it
@@ -295,8 +300,9 @@ in scope.
 
 - **React `useState`** — everything local. Company id, threshold, expanded rows,
   compare selection.
-- **TanStack Query, only through `api/`** — everything fetched. No component
-  calls `useQuery` directly; it calls the hook in `api/` that owns that endpoint.
+- **TanStack Query, only through the per-endpoint hooks** — everything fetched.
+  No component calls `useQuery` directly; it calls the `useFetch*` hook sitting
+  beside the route handler that owns that endpoint.
   `placeholderData: keepPreviousData` is what stops the owner list flashing empty
   mid-drag on the threshold slider; `isLoading` feeds the graded loading states.
 - **No global store.** Redux, Zustand and Jotai are on the do-not-install list.
@@ -372,7 +378,7 @@ tree clean; deleting it just re-creates the diff.
   codebase whose whole pitch is that you can walk it line by line. A
   component's `index.tsx` **is** the component — it declares the thing it
   exports and re-exports nothing, so it is not a barrel and the rule is
-  untouched. An `index.ts` in `lib/`, `hooks/`, `api/` or `scripts/` still is
+  untouched. An `index.ts` in `lib/`, `hooks/`, `app/api/` or `scripts/` still is
   one, and there are none.
 - **Query constants** are `SCREAMING_SNAKE_CASE` and carry their `Q<n>` number.
   The numbering matches `draft.md` §8 — it is shared vocabulary with the
@@ -587,9 +593,9 @@ none. `app/globals.css` currently still has create-next-app's
    allowed to exist.
 5. Add the route handler. Read params → `read()` → map → return. Wrap in
    `try/catch` with `errorResponse(err)`.
-6. Add the query hook in `api/`, named `useFetch<Thing>`, one file. It is the
-   only thing that names the URL. `placeholderData: keepPreviousData` on anything
-   the threshold slider drives. Do not restate the retry policy — the root
+6. Add the query hook in that same folder, named `useFetch<Thing>`, one file. It
+   is the only thing that names the URL. `placeholderData: keepPreviousData` on
+   anything the threshold slider drives. Do not restate the retry policy — the root
    `QueryClient` already carries it.
 7. Call that hook from the component and handle all four states: loading, empty,
    not-found, database-error. They are graded.
@@ -647,7 +653,7 @@ Its design artifacts sit beside it and are the authority on their own subject:
 **Two agents build this, split by who owns the file** (research R23). `/ui-ux-pro-max` owns the
 design system, the ten primitives, every visual component, in-component copy, and the
 accessibility and 375px passes — 23 commits. `/senior-fe-engineer` owns Cypher, mappers, route
-handlers, page wiring, the `api/` query hooks, seed scripts, tests, build gates and the README —
+handlers, page wiring, the per-endpoint query hooks, seed scripts, tests, build gates and the README —
 52 commits. The
 standing brief for each is in `commits.md` and is inherited by every commit that agent owns; do
 not restate it per commit, and do not let the "modern AI-company surface" brief reinterpret the

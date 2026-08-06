@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useFetchCompanies } from '@/api/useFetchCompanies';
+import { useFetchCompanies } from '@/app/api/companies/useFetchCompanies';
 import { idToSearchFragment } from '@/lib/format';
 import { ExampleChips } from '@/components/ExampleChips';
 

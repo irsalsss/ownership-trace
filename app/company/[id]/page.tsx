@@ -1,9 +1,9 @@
 'use client'
 
 import { use, useDeferredValue, useMemo, useState } from 'react'
-import { useFetchCompany } from '@/api/useFetchCompany'
-import { useFetchFlags } from '@/api/useFetchFlags'
-import { useFetchOwners } from '@/api/useFetchOwners'
+import { useFetchCompany } from '@/app/api/companies/[id]/useFetchCompany'
+import { useFetchFlags } from '@/app/api/companies/[id]/flags/useFetchFlags'
+import { useFetchOwners } from '@/app/api/companies/[id]/owners/useFetchOwners'
 import { CompanyFacts } from '@/components/CompanyFacts'
 import { FlagPanel } from '@/components/FlagPanel'
 import { OwnerList } from '@/components/OwnerList'

@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useFetchComparison } from '@/api/useFetchComparison'
+import { useFetchComparison } from '@/app/api/compare/useFetchComparison'
 import { CompanyPicker } from '@/components/CompanyPicker'
 import { OwnershipDiagram } from '@/components/OwnershipDiagram'
 import { Button } from '@/components/ui/button'
