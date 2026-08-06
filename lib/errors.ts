@@ -36,6 +36,28 @@ export class ApiError extends Error {
 }
 
 /**
+ * Thrown by `lib/neo4j.ts` when the three CognoDB variables are not all set.
+ *
+ * It lives here rather than beside the throw so that `toApiError` can recognise
+ * it with `instanceof` without importing the driver module — `lib/errors.ts` is
+ * reached by every route handler and has no other reason to pull `neo4j-driver`
+ * into its module graph. The dependency runs one way: `neo4j.ts` imports the
+ * error taxonomy, never the reverse.
+ *
+ * The class exists at all because the previous check matched on
+ * `err.message.startsWith('Missing CognoDB credentials')`, which coupled a
+ * status code to the wording of a sentence two files away. Rewriting that
+ * sentence silently downgraded a 503 the client retries into a 500 it does not,
+ * and nothing would have failed to say so.
+ */
+export class MissingCredentialsError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MissingCredentialsError'
+  }
+}
+
+/**
  * neo4j-driver tags its errors with a `code` string. The ones below mean the
  * database is unreachable or refusing work, which is a 503 the UI renders as
  * the DatabaseError state — not a 500 that reads as "your app is broken".
@@ -67,9 +89,10 @@ export function toApiError(err: unknown): ApiError {
     return new ApiError('DB_UNAVAILABLE', 'The ownership database is unreachable. Try again.')
   }
 
-  // The explicit credential guard in lib/neo4j.ts throws a plain Error. Surface
-  // it as a 503 too — from the browser's point of view the database is down.
-  if (err instanceof Error && err.message.startsWith('Missing CognoDB credentials')) {
+  // The explicit credential guard in lib/neo4j.ts. Surface it as a 503 too —
+  // from the browser's point of view the database is down, and the message is
+  // safe to show because it names an environment variable, never a value.
+  if (err instanceof MissingCredentialsError) {
     return new ApiError('DB_UNAVAILABLE', err.message)
   }
 

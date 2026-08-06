@@ -1,4 +1,8 @@
 import neo4j, { type Driver } from 'neo4j-driver'
+// Relative, per the import rule: same directory, and it keeps `npm run seed`
+// working — `scripts/seed.ts` reaches this module through a standalone `tsx`
+// process, outside the resolver that gives `@/…` its meaning.
+import { MissingCredentialsError } from './errors'
 
 let driver: Driver | undefined
 
@@ -6,7 +10,12 @@ export function getDriver(): Driver {
   if (!driver) {
     const { COGNODB_URI, COGNODB_USER, COGNODB_PASSWORD } = process.env
     if (!COGNODB_URI || !COGNODB_USER || !COGNODB_PASSWORD) {
-      throw new Error('Missing CognoDB credentials. Copy .env.example to .env.local.')
+      // A named class, not a plain Error: lib/errors.ts maps this to the 503 the
+      // UI renders as DatabaseError, and it used to find it by matching the
+      // first few words of this sentence. Reword the sentence freely now.
+      throw new MissingCredentialsError(
+        'Missing CognoDB credentials. Copy .env.example to .env.local.'
+      )
     }
     driver = neo4j.driver(
       COGNODB_URI,

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, errorResponse, toApiError } from '@/lib/errors'
+import {
+  ApiError,
+  errorResponse,
+  MissingCredentialsError,
+  toApiError,
+} from '@/lib/errors'
 
 describe('ApiError', () => {
   it('maps each code to the status the contract states', () => {
@@ -46,10 +51,26 @@ describe('toApiError', () => {
   })
 
   it('surfaces the missing-credentials guard as a 503, because the database is effectively down', () => {
-    const err = new Error('Missing CognoDB credentials: set COGNODB_URI')
+    const err = new MissingCredentialsError('Missing CognoDB credentials: set COGNODB_URI')
     const mapped = toApiError(err)
     expect(mapped.code).toBe('DB_UNAVAILABLE')
     expect(mapped.message).toBe(err.message)
+  })
+
+  /**
+   * The point of the class. The check used to be
+   * `err.message.startsWith('Missing CognoDB credentials')`, which tied a status
+   * code to the wording of a sentence in another file — reword the throw and the
+   * 503 the client retries silently became a 500 it does not, with nothing
+   * failing to say so. Recognition is by type now, so the sentence is free.
+   */
+  it('recognises the guard by type, not by the wording of its message', () => {
+    const reworded = new MissingCredentialsError('COGNODB_PASSWORD is not set.')
+    expect(toApiError(reworded).code).toBe('DB_UNAVAILABLE')
+
+    // And a plain Error that merely reads like the old one is not promoted.
+    const impostor = new Error('Missing CognoDB credentials. Copy .env.example.')
+    expect(toApiError(impostor).code).toBe('INTERNAL')
   })
 
   it('falls back to INTERNAL without leaking the original message', () => {
