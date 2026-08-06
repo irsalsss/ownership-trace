@@ -1,16 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SearchInput } from '@/components/SearchInput'
 import { QUERY_LIMITS } from '@/lib/limits'
 import type { CompanySummary } from '@/lib/types'
 import { renderWithQuery } from '@/test/renderWithQuery'
-
-const push = vi.fn()
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
-}))
 
 function hit(overrides: Partial<CompanySummary> = {}): CompanySummary {
   return {
@@ -31,10 +25,6 @@ function respondWith(status: number, body: unknown) {
       }),
   )
 }
-
-beforeEach(() => {
-  push.mockClear()
-})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -110,16 +100,21 @@ describe('SearchInput', () => {
     expect(screen.getAllByText('Bidder')).toHaveLength(1)
   })
 
-  it('navigates to the company by id when a result is chosen', async () => {
+  /**
+   * A result is a link, not a button that calls `router.push`. The href is the
+   * whole point: without it cmd-click, middle-click, "open in new tab" and the
+   * status-bar URL preview all silently do nothing, and the row would be the
+   * only navigation in the app that behaves that way.
+   */
+  it('offers each result as a real link to the company by id', async () => {
     vi.stubGlobal('fetch', respondWith(200, [hit()]))
     renderWithQuery(<SearchInput />)
 
     await userEvent.type(screen.getByRole('searchbox'), 'ca')
-    await userEvent.click(
-      await screen.findByRole('button', { name: /Cascadia Infrastructure LLC/ }),
-    )
 
-    expect(push).toHaveBeenCalledWith('/company/c-cascadia')
+    expect(
+      await screen.findByRole('link', { name: /Cascadia Infrastructure LLC/ }),
+    ).toHaveAttribute('href', '/company/c-cascadia')
   })
 
   it('names the empty result after what was actually searched for', async () => {
@@ -167,6 +162,93 @@ describe('SearchInput', () => {
 
     await screen.findByText('Cascadia Infrastructure LLC')
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument()
+  })
+
+  /**
+   * The visible list is silent to a screen reader: results appear, vanish and
+   * are replaced with nothing announcing any of it. The live region states the
+   * outcome in words. It is deliberately worded differently from the visible
+   * copy, so these assertions are also what stops the two drifting into the
+   * same sentence read twice.
+   */
+  describe('the live region', () => {
+    it('says nothing before a search has run', () => {
+      renderWithQuery(<SearchInput />)
+      expect(screen.getByRole('status')).toHaveTextContent('')
+    })
+
+    it('announces how many companies matched, and what was searched for', async () => {
+      vi.stubGlobal(
+        'fetch',
+        respondWith(200, [hit(), hit({ id: 'c-other', name: 'Other Ltd', isBidder: false })]),
+      )
+      renderWithQuery(<SearchInput />)
+
+      await userEvent.type(screen.getByRole('searchbox'), 'ca')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          '2 companies matched “ca”.',
+        ),
+      )
+    })
+
+    it('says "company" for a single match', async () => {
+      vi.stubGlobal('fetch', respondWith(200, [hit()]))
+      renderWithQuery(<SearchInput />)
+
+      await userEvent.type(screen.getByRole('searchbox'), 'ca')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          '1 company matched “ca”.',
+        ),
+      )
+    })
+
+    it('announces a miss rather than leaving the reader with silence', async () => {
+      vi.stubGlobal('fetch', respondWith(200, []))
+      renderWithQuery(<SearchInput />)
+
+      await userEvent.type(screen.getByRole('searchbox'), 'zzz')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Nothing matched “zzz”.'),
+      )
+    })
+
+    /** FR-009 reaches the live region too, not only the visible caption. */
+    it('discloses the cap in the announcement when the result came back full', async () => {
+      const full = Array.from({ length: QUERY_LIMITS.SEARCH }, (_, i) =>
+        hit({ id: `c-${i}`, name: `Company ${i}`, isBidder: false }),
+      )
+      vi.stubGlobal('fetch', respondWith(200, full))
+      renderWithQuery(<SearchInput />)
+
+      await userEvent.type(screen.getByRole('searchbox'), 'co')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          `${QUERY_LIMITS.SEARCH} companies matched “co”, the most this list shows.`,
+        ),
+      )
+    })
+
+    it('announces a failed request, which the visible alert alone would not', async () => {
+      vi.stubGlobal(
+        'fetch',
+        respondWith(503, { error: 'DB_UNAVAILABLE', message: 'unreachable' }),
+      )
+      renderWithQuery(<SearchInput />)
+
+      await userEvent.type(screen.getByRole('searchbox'), 'ca')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'The search could not run. The database did not answer.',
+        ),
+      )
+    })
   })
 
   describe('the clear button', () => {

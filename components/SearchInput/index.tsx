@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useFetchCompanies } from '@/api/useFetchCompanies';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -17,8 +17,17 @@ const MIN_QUERY = 2;
 const DEBOUNCE_MS = 250;
 const SEARCH_CAP = QUERY_LIMITS.SEARCH;
 
+/**
+ * The landing search box (FR-001, Q7).
+ *
+ * **Every result is a link, not a button.** A row that navigates on `onClick`
+ * has no href, so cmd-click, middle-click, "open in new tab", the status-bar
+ * URL preview and Next's viewport prefetch all silently do nothing — and the
+ * rest of the app (`ExampleChips`, `NotFoundState`, `FlagPanel`, the compare
+ * page) already navigates with `next/link`. Navigation that reads as
+ * navigation everywhere else must read that way here too.
+ */
 export function SearchInput() {
-  const router = useRouter();
   const [query, setQuery] = useState('');
   const debounced = useDebounce(query.trim(), DEBOUNCE_MS);
 
@@ -27,6 +36,31 @@ export function SearchInput() {
     debounced,
     shouldSearch,
   );
+
+  /*
+    What the live region below says. The visible list answers the question for
+    anyone who can see it; a screen-reader user gets nothing at all from a list
+    that quietly swaps itself out underneath the caret, so the same four
+    outcomes — searching, a count, a miss, a failed request — are stated in
+    words. The branch order matches the JSX exactly, or the two could disagree.
+
+    The wording deliberately differs from the visible copy. Identical sentences
+    would be read twice in a row by a screen reader walking the page, which
+    sounds like a bug rather than a confirmation.
+  */
+  const status = !shouldSearch
+    ? ''
+    : error
+      ? 'The search could not run. The database did not answer.'
+      : isLoading && !data
+        ? `Searching for “${debounced}”…`
+        : !data
+          ? ''
+          : data.length === 0
+            ? `Nothing matched “${debounced}”.`
+            : `${data.length} ${data.length === 1 ? 'company' : 'companies'} matched “${debounced}”${
+                data.length === SEARCH_CAP ? ', the most this list shows' : ''
+              }.`;
 
   return (
     <div className="space-y-4">
@@ -57,6 +91,17 @@ export function SearchInput() {
         ) : null}
       </div>
 
+      {/*
+        `sr-only` rather than a second visible line: the list underneath already
+        tells a sighted reader everything this says. It stays mounted across
+        every branch below so the region exists before its text changes — a
+        live region inserted at the same moment as its content is not reliably
+        announced.
+      */}
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+
       {!shouldSearch ? null : error ? (
         <FetchErrorState compact error={error} onRetry={() => void refetch()} />
       ) : isLoading && !data ? (
@@ -71,9 +116,8 @@ export function SearchInput() {
           <ul className="divide-y divide-border">
             {data.map((company) => (
               <li key={company.id}>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/company/${company.id}`)}
+                <Link
+                  href={`/company/${company.id}`}
                   className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                 >
                   <span className="flex items-center gap-2">
@@ -85,7 +129,7 @@ export function SearchInput() {
                   <span className="font-mono text-sm text-muted-foreground">
                     {company.jurisdiction}
                   </span>
-                </button>
+                </Link>
               </li>
             ))}
           </ul>
